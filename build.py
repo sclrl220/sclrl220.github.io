@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""从 blog/*.html 自动生成首页、归档、Atom RSS 与 Sitemap。
+"""从 blog/*.md 与 blog/*.html 生成文章页、首页、归档、Atom RSS 与 Sitemap。
 
-用法：python build.py
-约定：每篇文章为 blog/<slug>.html，包含以下可解析字段：
+用法：python build.py（依赖见 requirements.txt）
+Markdown 文章放 blog/<slug>.md，支持 YAML front matter（title/date/description/teaser），
+构建时自动渲染为 blog/<slug>.html；图片放 blog/images/，正文写相对路径 images/xxx.png。
+已有 blog/*.html 文章保持原样，同样参与索引生成。
+
+HTML 文章可解析字段：
   <h1 class="post-title">标题</h1>
   <time datetime="YYYY-MM-DD">日期</time>
   <meta name="description" content="摘要">
@@ -129,6 +133,183 @@ def parse_post(path: Path) -> Post | None:
         teaser=teaser,
         image=image,
     )
+
+
+GENERATED_MARK = "<!-- GENERATED_FROM_MD:"
+
+
+def parse_front_matter(text: str) -> tuple[dict[str, str], str]:
+    m = re.match(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", text, re.S)
+    if not m:
+        return {}, text
+    meta: dict[str, str] = {}
+    for line in m.group(1).splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        meta[key.strip().lower()] = value
+    return meta, text[m.end():]
+
+
+def strip_md(text: str) -> str:
+    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"[#>*_`~|-]", " ", text)
+    return " ".join(text.split())
+
+
+def render_markdown_body(body: str) -> str:
+    try:
+        import markdown as md_lib
+    except ImportError as exc:
+        raise SystemExit("渲染 .md 需要 markdown 库，请先执行：pip install -r requirements.txt") from exc
+    rendered = md_lib.markdown(
+        body,
+        extensions=["extra", "toc", "sane_lists", "admonition"],
+        output_format="html",
+    )
+
+    def figure_repl(m: re.Match[str]) -> str:
+        tag = m.group(1)
+        alt_m = re.search(r'\balt="([^"]*)"', tag)
+        alt = html.unescape(alt_m.group(1)) if alt_m else ""
+        if "loading=" not in tag:
+            if tag.endswith("/>"):
+                tag = tag[:-2].rstrip() + ' loading="lazy" />'
+            else:
+                tag = tag[:-1].rstrip() + ' loading="lazy">'
+        return (f"<figure>{tag}<figcaption>{esc(alt)}</figcaption></figure>"
+                if alt else f"<figure>{tag}</figure>")
+
+    rendered = re.sub(r"<p>\s*(<img\b[^>]*>)\s*</p>", figure_repl, rendered)
+    rendered = re.sub(r"(<table\b.*?</table>)", r'<div class="table-wrap">\1</div>', rendered, flags=re.S)
+    return rendered
+
+
+def render_post_html(slug: str, title: str, date: str, description: str,
+                     teaser: str, body_html: str) -> str:
+    canonical = f"{SITE}/blog/{slug}.html"
+    teaser_meta = f'  <meta name="teaser" content="{esc(teaser)}">\n' if teaser else ""
+    return f'''<!DOCTYPE html>
+{GENERATED_MARK} {slug}.md -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{esc(title)} | {esc(SITE_NAME)}</title>
+  <meta name="description" content="{esc(description)}">
+{teaser_meta}  <link rel="canonical" href="{esc(canonical)}">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="{esc(title)}">
+  <meta property="og:url" content="{esc(canonical)}">
+  <meta property="og:site_name" content="{esc(SITE_NAME)}">
+  <meta name="twitter:card" content="summary">
+  <link rel="alternate" href="/atom.xml" title="{esc(SITE_NAME)}" type="application/atom+xml">
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body class="page-post">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+
+  <header class="site-header" id="header-wrapper">
+    <div class="container header-inner">
+      <div class="site-brand">
+        <h1><a href="/">{esc(SITE_NAME)}</a></h1>
+      </div>
+      <button class="menu-toggle" id="menu-toggle" type="button" aria-controls="site-menu" aria-expanded="false" aria-label="打开菜单">
+        <span class="menu-bar"></span>
+        <span class="menu-bar"></span>
+        <span class="menu-bar"></span>
+      </button>
+      <div class="header-right" id="site-menu">
+        <nav class="site-nav" aria-label="主导航">
+          <ul>
+            <li><a href="/">首页</a></li>
+            <li><a href="/archives/">归档</a></li>
+          </ul>
+        </nav>
+        <form class="nav-search" action="https://www.google.com/search" method="get" role="search">
+          <input class="nav-search-input" type="search" name="q" placeholder="搜索文章" aria-label="搜索文章">
+          <input type="hidden" name="sitesearch" value="sclrl220.github.io">
+          <button class="nav-search-btn" type="submit" aria-label="搜索">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          </button>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <main class="site-main" id="main-content">
+    <div class="container post-full">
+      <article>
+        <h1 class="post-title">{esc(title)}</h1>
+        <div class="post-meta">
+          <time datetime="{esc(date)}">{esc(date)}</time>
+          <span class="post-author">{esc(AUTHOR)}</span>
+        </div>
+
+        <div class="post-body">
+{body_html}
+        </div>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer" id="footer-wrapper">
+    <div class="container">
+      <div id="footer"></div>
+      <div class="footer-bottom">
+        <p class="copyright">&#169; <span id="footer-year">2026</span> <a href="/">{esc(SITE_NAME)}</a> · 保留所有权利 · 设计源自 <a class="credit" href="https://wbb.beauty" rel="noopener" target="_blank">WBB</a></p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../js/script.js"></script>
+</body>
+</html>
+'''
+
+
+def render_markdown_posts() -> set[Path]:
+    generated: set[Path] = set()
+    for md_path in sorted(BLOG_DIR.glob("*.md")):
+        raw = read_text(md_path)
+        meta, body = parse_front_matter(raw)
+        title = meta.get("title", "").strip()
+        if not title:
+            h1 = re.search(r"^#\s+(.+?)\s*$", body, re.M)
+            title = h1.group(1).strip() if h1 else md_path.stem
+        date = meta.get("date", "").strip().replace("/", "-")
+        if not date:
+            dm = re.match(r"(\d{4}-\d{2}-\d{2})[-_]", md_path.stem)
+            date = dm.group(1) if dm else ""
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            print(f"[skip] {md_path.name} 缺少有效 date（front matter 或文件名 YYYY-MM-DD- 前缀）")
+            continue
+        desc = meta.get("description", "").strip()
+        if not desc:
+            first_p = re.search(r"\A\s*(.*?)(?:\n\s*\n|$)", body, re.S)
+            desc = strip_md(first_p.group(1))[:140] if first_p else ""
+        teaser = meta.get("teaser", "").strip()
+        out_html = render_post_html(
+            md_path.stem, title, date, desc, teaser, render_markdown_body(body),
+        )
+        out_path = BLOG_DIR / (md_path.stem + ".html")
+        write_text(out_path, out_html)
+        generated.add(out_path)
+        print(f"  [md] {md_path.name} -> {out_path.name}")
+    # 清理由 .md 生成但源 .md 已删除的孤儿 HTML
+    for html_path in sorted(BLOG_DIR.glob("*.html")):
+        if html_path in generated:
+            continue
+        if GENERATED_MARK in read_text(html_path)[:200]:
+            html_path.unlink()
+            print(f"  [clean] 删除孤儿生成页 {html_path.name}")
+    return generated
 
 
 def load_posts() -> list[Post]:
@@ -410,6 +591,7 @@ def update_sitemap(posts: list[Post]) -> None:
 
 
 def main() -> None:
+    render_markdown_posts()
     posts = load_posts()
     if not posts:
         raise SystemExit("blog/ 下没有可解析的文章，已停止以免清空首页。")
