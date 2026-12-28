@@ -18,11 +18,8 @@ HTML 文章可解析字段：
 """
 from __future__ import annotations
 
-import base64
-import hashlib
 import html
 import re
-from urllib.parse import unquote
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -166,93 +163,6 @@ def strip_md(text: str) -> str:
     return " ".join(text.split())
 
 
-IMAGE_ANY = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)|!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
-DATA_IMAGE = re.compile(
-    r"^data:image/(png|jpeg|jpg|gif|webp|svg\+xml);base64,([A-Za-z0-9+/=\s]+)$", re.I,
-)
-COLLECTED_IMAGE = re.compile(r"^.+-\d{2}-[0-9a-f]{6}\.[a-z0-9]+$")
-
-
-def _find_source_image(ref: str, md_path: Path) -> Path | None:
-    ref = unquote(ref.split("?", 1)[0].split("#", 1)[0]).strip().strip('"')
-    if not ref:
-        return None
-    base = BLOG_DIR.resolve()
-    candidates = [md_path.parent / ref, BLOG_DIR / ref, BLOG_DIR / "images" / Path(ref).name]
-    for c in candidates:
-        p = c.resolve()
-        if p.is_file() and base in p.parents:
-            return p
-    name = Path(ref).name
-    for c in sorted(BLOG_DIR.rglob(name)):
-        p = c.resolve()
-        if p.is_file() and base in p.parents:
-            return p
-    return None
-
-
-def _save_collected_image(raw: bytes, slug: str, index: int, ext: str) -> Path:
-    digest = hashlib.sha256(raw).hexdigest()[:6]
-    dest = BLOG_DIR / "images" / f"{slug}-{index:02d}-{digest}{ext}"
-    if not dest.exists() or dest.read_bytes() != raw:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(raw)
-    return dest
-
-
-def collect_images(body: str, md_path: Path, slug: str) -> tuple[str, set[Path]]:
-    """把 md 引用的图片归集到 blog/images/，返回改写后的正文与本次归集的文件集合。"""
-    images_dir = (BLOG_DIR / "images").resolve()
-    counter = [0]
-    cache: dict[str, str] = {}
-    collected: set[Path] = set()
-
-    def remember(raw: bytes, ext: str) -> str:
-        key = hashlib.sha256(raw).hexdigest()
-        if key not in cache:
-            counter[0] += 1
-            dest = _save_collected_image(raw, slug, counter[0], ext)
-            collected.add(dest)
-            cache[key] = "images/" + dest.name
-        return cache[key]
-
-    def repl(m: re.Match[str]) -> str:
-        alt, ref = m.group(1), m.group(2)
-        if ref is None:  # Obsidian ![[附件/图.png|300]]
-            ref = m.group(3).strip()
-            alt = Path(ref).stem
-        else:
-            ref = ref.strip()
-            if ref.startswith(("http://", "https://", "//")):
-                return m.group(0)
-        dm = DATA_IMAGE.match(ref)
-        if dm:
-            ext = "." + ("jpg" if dm.group(1).lower() == "jpeg" else dm.group(1).lower())
-            raw = base64.b64decode(re.sub(r"\s+", "", dm.group(2)))
-            return f"![{alt}]({remember(raw, ext)})"
-        src = _find_source_image(ref, md_path)
-        if src is None:
-            print(f"  [warn] {md_path.name} 找不到图片: {ref}")
-            return m.group(0)
-        resolved = src.resolve()
-        if images_dir in resolved.parents:
-            return f"![{alt}](images/{resolved.name})"
-        return f"![{alt}]({remember(src.read_bytes(), src.suffix.lower() or '.png')})"
-
-    return IMAGE_ANY.sub(repl, body), collected
-
-
-def cleanup_collected_images(collected: set[Path]) -> None:
-    """删除不再被任何 .md 引用的归集图片（仅清理 <slug>-NN-<hash6>.<ext> 命名的文件）。"""
-    images_dir = BLOG_DIR / "images"
-    if not images_dir.is_dir():
-        return
-    for path in sorted(images_dir.iterdir()):
-        if path.is_file() and path not in collected and COLLECTED_IMAGE.match(path.name):
-            path.unlink()
-            print(f"  [clean] 删除未引用图片 {path.name}")
-
-
 def render_markdown_body(body: str) -> str:
     try:
         import markdown as md_lib
@@ -367,7 +277,6 @@ def render_post_html(slug: str, title: str, date: str, description: str,
 
 def render_markdown_posts() -> set[Path]:
     generated: set[Path] = set()
-    collected: set[Path] = set()
     for md_path in sorted(BLOG_DIR.glob("*.md")):
         raw = read_text(md_path)
         meta, body = parse_front_matter(raw)
@@ -387,8 +296,6 @@ def render_markdown_posts() -> set[Path]:
             first_p = re.search(r"\A\s*(.*?)(?:\n\s*\n|$)", body, re.S)
             desc = strip_md(first_p.group(1))[:140] if first_p else ""
         teaser = meta.get("teaser", "").strip()
-        body, new_images = collect_images(body, md_path, md_path.stem)
-        collected |= new_images
         out_html = render_post_html(
             md_path.stem, title, date, desc, teaser, render_markdown_body(body),
         )
@@ -403,7 +310,6 @@ def render_markdown_posts() -> set[Path]:
         if GENERATED_MARK in read_text(html_path)[:200]:
             html_path.unlink()
             print(f"  [clean] 删除孤儿生成页 {html_path.name}")
-    cleanup_collected_images(collected)
     return generated
 
 
