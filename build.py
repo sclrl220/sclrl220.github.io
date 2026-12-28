@@ -18,10 +18,13 @@ HTML 文章可解析字段：
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import html
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent
 BLOG_DIR = ROOT / "blog"
@@ -59,6 +62,11 @@ def write_text(path: Path, content: str) -> None:
 
 def esc(value: str) -> str:
     return html.escape(value, quote=True)
+
+
+def abs_url(path: str) -> str:
+    """站点绝对 URL；非 ASCII 字符做百分号编码（Sitemap / Atom 规范要求）。"""
+    return SITE + quote(path, safe="/")
 
 
 def truncate(text: str, limit: int) -> str:
@@ -161,6 +169,83 @@ def strip_md(text: str) -> str:
     text = re.sub(r"<[^>]+>", "", text)
     text = re.sub(r"[#>*_`~|-]", " ", text)
     return " ".join(text.split())
+
+
+IMAGE_ANY = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)|!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
+DATA_IMAGE = re.compile(
+    r"^data:image/(png|jpeg|jpg|gif|webp|svg\+xml);base64,([A-Za-z0-9+/=\s]+)$", re.I,
+)
+COLLECTED_NAME = re.compile(r"^.+-\d{2}-[0-9a-f]{6}\.(png|jpe?g|gif|webp|svg)$", re.I)
+
+
+def _find_source_image(ref: str, md_path: Path) -> Path | None:
+    ref = unquote(ref.split("?", 1)[0].split("#", 1)[0]).strip().strip('"')
+    if not ref:
+        return None
+    base = BLOG_DIR.resolve()
+    candidates = [md_path.parent / ref, BLOG_DIR / ref, BLOG_DIR / "images" / Path(ref).name]
+    for c in candidates:
+        p = c.resolve()
+        if p.is_file() and base in p.parents:
+            return p
+    name = Path(ref).name
+    for c in sorted(BLOG_DIR.rglob(name)):
+        p = c.resolve()
+        if p.is_file() and base in p.parents:
+            return p
+    return None
+
+
+def _save_collected_image(raw: bytes, slug: str, index: int, ext: str) -> Path:
+    digest = hashlib.sha256(raw).hexdigest()[:6]
+    dest = BLOG_DIR / "images" / f"{slug}-{index:02d}-{digest}{ext}"
+    if not dest.exists() or dest.read_bytes() != raw:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(raw)
+    return dest
+
+
+def collect_images(body: str, md_path: Path, slug: str) -> tuple[str, set[Path]]:
+    """把 md 引用的图片归集到 blog/images/，返回改写后的正文与本次用到的图片路径。"""
+    images_dir = (BLOG_DIR / "images").resolve()
+    counter = [0]
+    cache: dict[str, str] = {}
+    touched: set[Path] = set()
+
+    def remember(raw: bytes, ext: str) -> str:
+        key = hashlib.sha256(raw).hexdigest()
+        if key not in cache:
+            counter[0] += 1
+            dest = _save_collected_image(raw, slug, counter[0], ext)
+            cache[key] = "images/" + dest.name
+        touched.add((BLOG_DIR / "images" / cache[key].split("/", 1)[1]).resolve())
+        return cache[key]
+
+    def repl(m: re.Match[str]) -> str:
+        alt, ref = m.group(1), m.group(2)
+        if ref is None:  # Obsidian ![[附件/图.png|300]]
+            ref = m.group(3).strip()
+            alt = Path(ref).stem
+        else:
+            ref = ref.strip()
+            if ref.startswith(("http://", "https://", "//")):
+                return m.group(0)
+        dm = DATA_IMAGE.match(ref)
+        if dm:
+            ext = "." + ("jpg" if dm.group(1).lower() == "jpeg" else dm.group(1).lower())
+            raw = base64.b64decode(re.sub(r"\s+", "", dm.group(2)))
+            return f"![{alt}]({remember(raw, ext)})"
+        src = _find_source_image(ref, md_path)
+        if src is None:
+            print(f"  [warn] {md_path.name} 找不到图片: {ref}")
+            return m.group(0)
+        resolved = src.resolve()
+        if images_dir in resolved.parents:
+            touched.add(resolved)
+            return f"![{alt}](images/{resolved.name})"
+        return f"![{alt}]({remember(src.read_bytes(), src.suffix.lower() or '.png')})"
+
+    return IMAGE_ANY.sub(repl, body), touched
 
 
 def render_markdown_body(body: str) -> str:
@@ -277,13 +362,17 @@ def render_post_html(slug: str, title: str, date: str, description: str,
 
 def render_markdown_posts() -> set[Path]:
     generated: set[Path] = set()
+    used_images: set[Path] = set()
     for md_path in sorted(BLOG_DIR.glob("*.md")):
         raw = read_text(md_path)
         meta, body = parse_front_matter(raw)
         title = meta.get("title", "").strip()
+        h1 = re.search(r"^#\s+(.+?)\s*$", body, re.M)
         if not title:
-            h1 = re.search(r"^#\s+(.+?)\s*$", body, re.M)
             title = h1.group(1).strip() if h1 else md_path.stem
+        if h1 and h1.group(1).strip() == title:
+            # 标题已由模板渲染，正文里的同名 H1 去掉，避免页面出现两个 H1
+            body = (body[:h1.start()] + body[h1.end():]).lstrip("\n")
         date = meta.get("date", "").strip().replace("/", "-")
         if not date:
             dm = re.match(r"(\d{4}-\d{2}-\d{2})[-_]", md_path.stem)
@@ -296,6 +385,8 @@ def render_markdown_posts() -> set[Path]:
             first_p = re.search(r"\A\s*(.*?)(?:\n\s*\n|$)", body, re.S)
             desc = strip_md(first_p.group(1))[:140] if first_p else ""
         teaser = meta.get("teaser", "").strip()
+        body, touched = collect_images(body, md_path, md_path.stem)
+        used_images |= touched
         out_html = render_post_html(
             md_path.stem, title, date, desc, teaser, render_markdown_body(body),
         )
@@ -310,6 +401,16 @@ def render_markdown_posts() -> set[Path]:
         if GENERATED_MARK in read_text(html_path)[:200]:
             html_path.unlink()
             print(f"  [clean] 删除孤儿生成页 {html_path.name}")
+    # 清理不再被任何 .md 引用的归集图片（仅限 <slug>-NN-<hash6>.<ext> 命名，手工图片不动）
+    images_dir = BLOG_DIR / "images"
+    if images_dir.is_dir():
+        for img in sorted(images_dir.iterdir()):
+            if not img.is_file() or not COLLECTED_NAME.match(img.name):
+                continue
+            if img.resolve() in used_images:
+                continue
+            img.unlink()
+            print(f"  [clean] 删除孤儿归集图片 {img.name}")
     return generated
 
 
@@ -563,7 +664,7 @@ def update_atom(posts: list[Post]) -> None:
         '  <generator uri="http://hexo.io/">Hexo</generator>',
     ]
     for p in posts:
-        url = SITE + p.url
+        url = abs_url(p.url)
         lines += [
             '  <entry>',
             f'    <title>{esc(p.title)}</title>',
@@ -586,7 +687,7 @@ def update_sitemap(posts: list[Post]) -> None:
     ]
     for url, date in [(f"{SITE}/", lastmod), (f"{SITE}/archives/", lastmod),
                       (f"{SITE}/p/about.html", lastmod)] + [
-        (SITE + p.url, p.date) for p in posts
+        (abs_url(p.url), p.date) for p in posts
     ]:
         lines += ['  <url>', f'    <loc>{esc(url)}</loc>', f'    <lastmod>{esc(date)}</lastmod>', '  </url>']
     lines.append('</urlset>')
