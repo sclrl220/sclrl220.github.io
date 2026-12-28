@@ -28,6 +28,7 @@ from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent
 BLOG_DIR = ROOT / "blog"
+ANNEX_DIR = BLOG_DIR / "annex"
 ARCHIVES_DIR = ROOT / "archives"
 SITE = "https://sclrl220.github.io"
 SITE_NAME = "半页"
@@ -171,19 +172,30 @@ def strip_md(text: str) -> str:
     return " ".join(text.split())
 
 
-IMAGE_ANY = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)|!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
-DATA_IMAGE = re.compile(
-    r"^data:image/(png|jpeg|jpg|gif|webp|svg\+xml);base64,([A-Za-z0-9+/=\s]+)$", re.I,
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"}
+AUDIO_EXT = {".mp3", ".wav", ".m4a", ".ogg", ".oga", ".flac", ".aac"}
+VIDEO_EXT = {".mp4", ".webm", ".mov", ".mkv", ".m4v"}
+DOC_EXT = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip"}
+ANNEX_EXT = IMAGE_EXT | AUDIO_EXT | VIDEO_EXT | DOC_EXT
+
+ANNEX_ANY = re.compile(
+    r"!\[([^\]]*)\]\(([^)]+)\)"
+    r"|!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]"
+    r"|(?<!!)\[([^\]]*)\]\(([^)]+)\)"
 )
-COLLECTED_NAME = re.compile(r"^.+-\d{2}-[0-9a-f]{6}\.(png|jpe?g|gif|webp|svg)$", re.I)
+DATA_IMAGE = re.compile(
+    r"^data:image/(png|jpeg|jpg|gif|webp|svg\+xml|bmp|avif);base64,([A-Za-z0-9+/=\s]+)$", re.I,
+)
+COLLECTED_NAME = re.compile(r"^.+-\d{2}-[0-9a-f]{6}\.[A-Za-z0-9]{1,8}$")
 
 
-def _find_source_image(ref: str, md_path: Path) -> Path | None:
+def _find_source_file(ref: str, md_path: Path) -> Path | None:
     ref = unquote(ref.split("?", 1)[0].split("#", 1)[0]).strip().strip('"')
     if not ref:
         return None
     base = BLOG_DIR.resolve()
-    candidates = [md_path.parent / ref, BLOG_DIR / ref, BLOG_DIR / "images" / Path(ref).name]
+    candidates = [md_path.parent / ref, BLOG_DIR / ref,
+                  ANNEX_DIR / Path(ref).name, BLOG_DIR / "images" / Path(ref).name]
     for c in candidates:
         p = c.resolve()
         if p.is_file() and base in p.parents:
@@ -196,56 +208,77 @@ def _find_source_image(ref: str, md_path: Path) -> Path | None:
     return None
 
 
-def _save_collected_image(raw: bytes, slug: str, index: int, ext: str) -> Path:
+def _save_collected(raw: bytes, slug: str, index: int, ext: str) -> Path:
     digest = hashlib.sha256(raw).hexdigest()[:6]
-    dest = BLOG_DIR / "images" / f"{slug}-{index:02d}-{digest}{ext}"
+    dest = ANNEX_DIR / f"{slug}-{index:02d}-{digest}{ext}"
     if not dest.exists() or dest.read_bytes() != raw:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(raw)
     return dest
 
 
-def collect_images(body: str, md_path: Path, slug: str) -> tuple[str, set[Path]]:
-    """把 md 引用的图片归集到 blog/images/，返回改写后的正文与本次用到的图片路径。"""
+def _render_ref(ext: str, label: str, rel: str, embed: bool) -> str:
+    """按附件类型生成引用：嵌入型才渲染媒体标签，普通链接始终保持链接。"""
+    if not embed:
+        return f"[{label}]({rel})"
+    if ext in IMAGE_EXT:
+        return f"![{label}]({rel})"
+    if ext in AUDIO_EXT:
+        return f'\n\n<audio controls preload="metadata" src="{rel}"></audio>\n\n'
+    if ext in VIDEO_EXT:
+        return f'\n\n<video controls preload="metadata" src="{rel}"></video>\n\n'
+    return f"[{label}]({rel})"
+
+
+def collect_annex(body: str, md_path: Path, slug: str) -> tuple[str, set[Path]]:
+    """把 md 引用的附件（图片/音频/视频/PDF 等）归集到 blog/annex/，返回改写后的正文与用到的文件。"""
+    annex_dir = ANNEX_DIR.resolve()
     images_dir = (BLOG_DIR / "images").resolve()
     counter = [0]
-    cache: dict[str, str] = {}
+    cache: dict[str, Path] = {}
     touched: set[Path] = set()
 
     def remember(raw: bytes, ext: str) -> str:
         key = hashlib.sha256(raw).hexdigest()
         if key not in cache:
             counter[0] += 1
-            dest = _save_collected_image(raw, slug, counter[0], ext)
-            cache[key] = "images/" + dest.name
-        touched.add((BLOG_DIR / "images" / cache[key].split("/", 1)[1]).resolve())
-        return cache[key]
+            cache[key] = _save_collected(raw, slug, counter[0], ext)
+        touched.add(cache[key].resolve())
+        return "annex/" + cache[key].name
 
     def repl(m: re.Match[str]) -> str:
-        alt, ref = m.group(1), m.group(2)
-        if ref is None:  # Obsidian ![[附件/图.png|300]]
-            ref = m.group(3).strip()
-            alt = Path(ref).stem
-        else:
-            ref = ref.strip()
-            if ref.startswith(("http://", "https://", "//")):
-                return m.group(0)
+        if m.group(3) is not None:      # Obsidian ![[附件.ext|300]]
+            ref, label, embed = m.group(3).strip(), Path(m.group(3).strip()).stem, True
+        elif m.group(2) is not None:    # ![alt](path)
+            ref, label, embed = m.group(2).strip(), m.group(1), True
+        else:                           # [文本](path)
+            ref, label, embed = m.group(5).strip(), m.group(4), False
+        if ref.startswith(("http://", "https://", "//", "mailto:", "#")):
+            return m.group(0)
         dm = DATA_IMAGE.match(ref)
         if dm:
             ext = "." + ("jpg" if dm.group(1).lower() == "jpeg" else dm.group(1).lower())
             raw = base64.b64decode(re.sub(r"\s+", "", dm.group(2)))
-            return f"![{alt}]({remember(raw, ext)})"
-        src = _find_source_image(ref, md_path)
+            return f"![{label}]({remember(raw, ext)})"
+        ext = Path(unquote(ref.split("?", 1)[0].split("#", 1)[0])).suffix.lower()
+        if ext not in ANNEX_EXT:
+            if embed:
+                print(f"  [warn] {md_path.name} 附件类型未纳入归集: {ref}")
+            return m.group(0)
+        src = _find_source_file(ref, md_path)
         if src is None:
-            print(f"  [warn] {md_path.name} 找不到图片: {ref}")
+            print(f"  [warn] {md_path.name} 找不到附件: {ref}")
             return m.group(0)
         resolved = src.resolve()
-        if images_dir in resolved.parents:
+        if annex_dir in resolved.parents:
             touched.add(resolved)
-            return f"![{alt}](images/{resolved.name})"
-        return f"![{alt}]({remember(src.read_bytes(), src.suffix.lower() or '.png')})"
+            return _render_ref(ext, label, f"annex/{resolved.name}", embed)
+        if images_dir in resolved.parents:   # 已有的手工图片保持原引用，不搬移
+            touched.add(resolved)
+            return _render_ref(ext, label, f"images/{resolved.name}", embed)
+        return _render_ref(ext, label, remember(src.read_bytes(), ext), embed)
 
-    return IMAGE_ANY.sub(repl, body), touched
+    return ANNEX_ANY.sub(repl, body), touched
 
 
 def render_markdown_body(body: str) -> str:
@@ -272,6 +305,8 @@ def render_markdown_body(body: str) -> str:
                 if alt else f"<figure>{tag}</figure>")
 
     rendered = re.sub(r"<p>\s*(<img\b[^>]*>)\s*</p>", figure_repl, rendered)
+    rendered = re.sub(r"<p>\s*(<(?:audio|video)\b[^>]*>.*?</(?:audio|video)>)\s*</p>", r"\1",
+                      rendered, flags=re.S)
     rendered = re.sub(r"(<table\b.*?</table>)", r'<div class="table-wrap">\1</div>', rendered, flags=re.S)
     return rendered
 
@@ -362,7 +397,7 @@ def render_post_html(slug: str, title: str, date: str, description: str,
 
 def render_markdown_posts() -> set[Path]:
     generated: set[Path] = set()
-    used_images: set[Path] = set()
+    used_files: set[Path] = set()
     for md_path in sorted(BLOG_DIR.glob("*.md")):
         raw = read_text(md_path)
         meta, body = parse_front_matter(raw)
@@ -385,8 +420,8 @@ def render_markdown_posts() -> set[Path]:
             first_p = re.search(r"\A\s*(.*?)(?:\n\s*\n|$)", body, re.S)
             desc = strip_md(first_p.group(1))[:140] if first_p else ""
         teaser = meta.get("teaser", "").strip()
-        body, touched = collect_images(body, md_path, md_path.stem)
-        used_images |= touched
+        body, touched = collect_annex(body, md_path, md_path.stem)
+        used_files |= touched
         out_html = render_post_html(
             md_path.stem, title, date, desc, teaser, render_markdown_body(body),
         )
@@ -401,16 +436,15 @@ def render_markdown_posts() -> set[Path]:
         if GENERATED_MARK in read_text(html_path)[:200]:
             html_path.unlink()
             print(f"  [clean] 删除孤儿生成页 {html_path.name}")
-    # 清理不再被任何 .md 引用的归集图片（仅限 <slug>-NN-<hash6>.<ext> 命名，手工图片不动）
-    images_dir = BLOG_DIR / "images"
-    if images_dir.is_dir():
-        for img in sorted(images_dir.iterdir()):
-            if not img.is_file() or not COLLECTED_NAME.match(img.name):
+    # 清理不再被任何 .md 引用的归集附件（仅限 <slug>-NN-<hash6>.<ext> 命名，手工文件不动）
+    if ANNEX_DIR.is_dir():
+        for item in sorted(ANNEX_DIR.iterdir()):
+            if not item.is_file() or not COLLECTED_NAME.match(item.name):
                 continue
-            if img.resolve() in used_images:
+            if item.resolve() in used_files:
                 continue
-            img.unlink()
-            print(f"  [clean] 删除孤儿归集图片 {img.name}")
+            item.unlink()
+            print(f"  [clean] 删除孤儿归集附件 {item.name}")
     return generated
 
 
