@@ -229,7 +229,7 @@ def render_post_html(slug: str, title: str, date: str, description: str,
         <nav class="site-nav" aria-label="主导航">
           <ul>
             <li><a href="/">首页</a></li>
-            <li><a href="/blog/about.html">关于</a></li>
+            <li><a href="/#about">关于</a></li>
             <li><a href="/archives/">归档</a></li>
           </ul>
         </nav>
@@ -429,7 +429,7 @@ def archive_page_head(depth: int, title: str, description: str, canonical: str) 
         <nav class="site-nav" aria-label="主导航">
           <ul>
             <li><a href="/">首页</a></li>
-            <li><a href="/blog/about.html">关于</a></li>
+            <li><a href="/#about">关于</a></li>
             <li><a href="/archives/">归档</a></li>
           </ul>
         </nav>
