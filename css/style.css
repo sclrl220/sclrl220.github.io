@@ -59,6 +59,7 @@ h4{font-size:1.05rem}
 .site-brand h1{font-size:1.3rem;margin:0;white-space:nowrap}
 .site-brand h1 a{color:inherit}
 .site-brand h1::after{content:'.';color:var(--accent)} /* Brand dot */
+.site-brand .brand-en{display:block;font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-top:-2px}
 .site-brand .descriptionwrapper{display:none}
 .site-brand img{max-height:44px;width:auto;display:block}
 
