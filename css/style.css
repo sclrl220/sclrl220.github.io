@@ -201,6 +201,14 @@ h4{font-size:1.05rem}
 .post-body th,.post-body td{border:1px solid var(--border);padding:8px 12px;text-align:left}
 .post-body th{background:var(--soft)}
 .post-body iframe{max-width:100%}
+.post-body .post-lead{font-size:1.15rem;color:var(--muted);border-left:4px solid var(--accent);background:var(--soft);border-radius:0 10px 10px 0;padding:14px 20px;margin:0 0 1.8em;font-style:normal}
+.post-body figure{margin:1.8em 0;text-align:center}
+.post-body figure img{display:block;width:100%;max-width:760px;margin:0 auto;border:1px solid var(--border);box-shadow:var(--shadow)}
+.post-body figcaption{color:var(--muted);font-size:.86rem;margin-top:10px;line-height:1.5}
+.post-body .table-wrap{overflow-x:auto;margin:1.4em 0}
+.post-body .table-wrap table{margin:0}
+.post-body ol,.post-body ul{padding-left:1.6em}
+.post-body li{margin-bottom:.6em}
 .post-labels{display:flex;gap:8px;flex-wrap:wrap;margin-top:34px}
 .label-chip{background:var(--accent-soft);color:var(--accent-dark);padding:5px 13px;border-radius:999px;font-size:.8rem;font-weight:600}
 .label-chip:hover{background:var(--accent);color:#fff}

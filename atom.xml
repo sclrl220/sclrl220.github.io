@@ -5,7 +5,7 @@
   <link href="/atom.xml" rel="self"/>
   
   <link href="https://sclrl220.github.io/"/>
-  <updated>2016-07-17T10:52:05.115Z</updated>
+  <updated>2026-12-28T00:00:00Z</updated>
   <id>https://sclrl220.github.io/</id>
   
   <author>
@@ -15,6 +15,14 @@
   
   <generator uri="http://hexo.io/">Hexo</generator>
   
+  <entry>
+    <title>Obsidian斜杠命令增强-SlashPlus插件</title>
+    <link href="https://sclrl220.github.io/blog/obsidian-slashplus.html"/>
+    <id>https://sclrl220.github.io/blog/obsidian-slashplus.html</id>
+    <published>2026-12-28T00:00:00Z</published>
+    <updated>2026-12-28T00:00:00Z</updated>
+    <summary type="html">从一条斜杠开始，让想法自然成形。SlashPlus 0.1.0 发布：Obsidian 斜杠命令增强插件，中英文双语、Lucide 图标联想与数据懒加载。</summary>
+  </entry>
   <entry>
     <title>Hello World</title>
     <link href="https://sclrl220.github.io/blog/hello-world/"/>
