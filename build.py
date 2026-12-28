@@ -448,7 +448,7 @@ def archive_page_head(depth: int, title: str, description: str, canonical: str) 
     <div class="container">
       <h1>{esc(title)}</h1>
       <!-- BEGIN:GENERATED:archive-count -->
-      <p>共 0 篇文章 · <a href="/archives/">查看全部归档</a></p>
+      <p>0 posts · <a href="/archives/">View all posts</a></p>
       <!-- END:GENERATED:archive-count -->
     </div>
   </section>
@@ -502,9 +502,9 @@ def update_archives(posts: list[Post]) -> None:
         overview.append(f'      <a class="archive-year" href="/archives/{year}/">{year}</a>')
         overview.append(render_archive_items(years[year]))
     write_archive_page(
-        ARCHIVES_DIR / "index.html", 1, "归档", "按时间顺序整理的全部文章，慢慢翻。",
+        ARCHIVES_DIR / "index.html", 1, "Blog", "All posts in chronological order. Browse at your own pace.",
         "/archives/", "\n".join(overview),
-        f'<p>共 {len(posts)} 篇文章 · 按时间顺序整理的全部文章，慢慢翻。</p>',
+        f'<p>{len(posts)} post{"s" if len(posts) != 1 else ""} · Everything in chronological order. Browse at your own pace.</p>',
     )
 
     for year, yposts in years.items():
@@ -512,9 +512,9 @@ def update_archives(posts: list[Post]) -> None:
         expected.add(ypath)
         body = f'      <a class="archive-year" href="/archives/{year}/">{year}</a>\n' + render_archive_items(yposts)
         write_archive_page(
-            ypath, 1, f"{year} 年归档", f"{year} 年发布的全部文章。",
+            ypath, 1, f"Blog · {year}", f"All posts published in {year}.",
             f"/archives/{year}/", body,
-            f'<p>共 {len(yposts)} 篇文章 · <a href="/archives/">查看全部归档</a></p>',
+            f'<p>{len(yposts)} post{"s" if len(yposts) != 1 else ""} · <a href="/archives/">View all posts</a></p>',
         )
     for ym, mposts in months.items():
         year, month = ym.split("-")
@@ -522,9 +522,9 @@ def update_archives(posts: list[Post]) -> None:
         expected.add(mpath)
         body = f'      <a class="archive-year" href="/archives/{year}/{month}/">{year} / {month}</a>\n' + render_archive_items(mposts)
         write_archive_page(
-            mpath, 2, f"{year} 年 {month} 月归档", f"{year} 年 {month} 月发布的全部文章。",
+            mpath, 2, f"Blog · {year}-{month}", f"All posts published in {year}-{month}.",
             f"/archives/{year}/{month}/", body,
-            f'<p>共 {len(mposts)} 篇文章 · <a href="/archives/">查看全部归档</a></p>',
+            f'<p>{len(mposts)} post{"s" if len(mposts) != 1 else ""} · <a href="/archives/">View all posts</a></p>',
         )
 
     # 清理因文章删除或改期而不再需要的归档目录（仅限 4 位年份 / 2 位月份结构）
