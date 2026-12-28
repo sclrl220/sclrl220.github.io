@@ -228,9 +228,9 @@ def render_post_html(slug: str, title: str, date: str, description: str,
       <div class="header-right" id="site-menu">
         <nav class="site-nav" aria-label="主导航">
           <ul>
-            <li><a href="/">首页</a></li>
+            <li><a href="/">Home</a></li>
             <li><a href="/p/about.html">About</a></li>
-            <li><a href="/archives/">归档</a></li>
+            <li><a href="/archives/">Blog</a></li>
           </ul>
         </nav>
         <form class="nav-search" action="https://www.google.com/search" method="get" role="search">
@@ -428,9 +428,9 @@ def archive_page_head(depth: int, title: str, description: str, canonical: str) 
       <div class="header-right" id="site-menu">
         <nav class="site-nav" aria-label="主导航">
           <ul>
-            <li><a href="/">首页</a></li>
+            <li><a href="/">Home</a></li>
             <li><a href="/p/about.html">About</a></li>
-            <li><a href="/archives/">归档</a></li>
+            <li><a href="/archives/">Blog</a></li>
           </ul>
         </nav>
         <form class="nav-search" action="https://www.google.com/search" method="get" role="search">
