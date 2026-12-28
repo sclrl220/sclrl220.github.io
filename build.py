@@ -319,6 +319,7 @@ def render_post_html(slug: str, title: str, date: str, description: str,
         <nav class="site-nav" aria-label="主导航">
           <ul>
             <li><a href="/">首页</a></li>
+            <li><a href="/p/about.html">About</a></li>
             <li><a href="/archives/">归档</a></li>
           </ul>
         </nav>
@@ -522,6 +523,7 @@ def archive_page_head(depth: int, title: str, description: str, canonical: str) 
         <nav class="site-nav" aria-label="主导航">
           <ul>
             <li><a href="/">首页</a></li>
+            <li><a href="/p/about.html">About</a></li>
             <li><a href="/archives/">归档</a></li>
           </ul>
         </nav>
@@ -676,7 +678,8 @@ def update_sitemap(posts: list[Post]) -> None:
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     ]
-    for url, date in [(f"{SITE}/", lastmod), (f"{SITE}/archives/", lastmod)] + [
+    for url, date in [(f"{SITE}/", lastmod), (f"{SITE}/archives/", lastmod),
+                      (f"{SITE}/p/about.html", lastmod)] + [
         (SITE + p.url, p.date) for p in posts
     ]:
         lines += ['  <url>', f'    <loc>{esc(url)}</loc>', f'    <lastmod>{esc(date)}</lastmod>', '  </url>']
