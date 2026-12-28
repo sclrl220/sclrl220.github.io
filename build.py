@@ -234,9 +234,9 @@ def render_post_html(slug: str, title: str, date: str, description: str,
           </ul>
         </nav>
         <form class="nav-search" action="https://www.google.com/search" method="get" role="search">
-          <input class="nav-search-input" type="search" name="q" placeholder="搜索文章" aria-label="搜索文章">
+          <input class="nav-search-input" type="search" name="q" placeholder="Search..." aria-label="Search posts">
           <input type="hidden" name="sitesearch" value="sclrl220.github.io">
-          <button class="nav-search-btn" type="submit" aria-label="搜索">
+          <button class="nav-search-btn" type="submit" aria-label="Search">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           </button>
         </form>
@@ -434,9 +434,9 @@ def archive_page_head(depth: int, title: str, description: str, canonical: str) 
           </ul>
         </nav>
         <form class="nav-search" action="https://www.google.com/search" method="get" role="search">
-          <input class="nav-search-input" type="search" name="q" placeholder="搜索文章" aria-label="搜索文章">
+          <input class="nav-search-input" type="search" name="q" placeholder="Search..." aria-label="Search posts">
           <input type="hidden" name="sitesearch" value="sclrl220.github.io">
-          <button class="nav-search-btn" type="submit" aria-label="搜索">
+          <button class="nav-search-btn" type="submit" aria-label="Search">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           </button>
         </form>
