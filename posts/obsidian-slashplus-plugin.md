@@ -29,12 +29,12 @@ SlashPlus 基于 [JeffShanCha](https://github.com/JeffShanCha) 以 MIT 许可证
 
 - 仓库：[SlashPlus](https://github.com/sclrl220/SlashPlus)
 - 下载：[SlashPlus下载](https://github.com/sclrl220/SlashPlus/releases/latest)
-![](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847373.png)
+
 ## 一条斜杠能做什么
 
 在任意可编辑笔记的行首或空格后输入 `/`（也支持 `／`、`、`、`\`），菜单应声而出：
 
-![斜杠菜单：最近使用与命令入口](Attachments/slash-menu.png)
+![斜杠菜单：最近使用与命令入口](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847373.png)
 *空斜杠菜单：上方是置顶与最近使用的命令，下方是「全部命令」入口。*
 
 记不清功能在哪？直接搜。`/流程图`、`/属性`、`/callout`、`/heading`，中英文关键词都认，模糊匹配也能用——`/scf` 就能找到「保存当前文件」。子菜单里的具体条目会被搜索直接列出，不用一层层点进去。方向键选择，回车插入或执行，Esc 或空格退出。
@@ -45,7 +45,7 @@ SlashPlus 基于 [JeffShanCha](https://github.com/JeffShanCha) 以 MIT 许可证
 
 「基础」分类收纳了一至六级标题、有序与无序列表、任务、表格、引用、分隔线、链接、代码块和块公式；「文本格式」子菜单则是加粗、斜体、下划线、删除线、高亮、行内代码、行内公式、隐藏注释与标签。
 
-![基础写作分类与文本格式子菜单](Attachments/all-commands.png)
+![基础写作分类与文本格式子菜单](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847375.png)
 *基础写作分类展开，文本格式子菜单在浏览列表中标有「子菜单 ›」。*
 
 要让命令处理已有文字，先选中正文，再从命令面板运行「SlashPlus: 打开中文插入菜单（支持选中文本）」，可以为它绑一个顺手的快捷键。
@@ -54,12 +54,12 @@ SlashPlus 基于 [JeffShanCha](https://github.com/JeffShanCha) 以 MIT 许可证
 
 输入 `/callout` 或 `/提示块`，常用分类的「提示块」、模板与内容里的「折叠提示块」，连同 Obsidian 原生的「插入提示块」命令会一起出现在结果里——插入项和原生命令不再二选一。
 
-![搜索 callout 同时命中插入项与原生命令](Attachments/callout.png)
+![搜索 callout 同时命中插入项与原生命令](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847376.png)
 *一次搜索，三种入口。*
 
 选中提示块后，图标选择器随窗口宽度自适应排列，内容多时只需上下滚动。可以挑常用图标，也可以输入 `lightbulb` 这样的图标 ID 实时预览。
 
-![自适应宽度的提示块图标选择器](Attachments/callout-icons.png)
+![自适应宽度的提示块图标选择器](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847377.png)
 *提示块图标选择器：常用图标网格 + Lucide 图标 ID 输入。*
 
 以前保存的自定义 SVG 图标依然能显示：静态形状、渐变与内部引用保留，脚本、事件和外部资源会被清洗掉。即使哪天停用了 SlashPlus，笔记内容仍然可读。
@@ -68,7 +68,7 @@ SlashPlus 基于 [JeffShanCha](https://github.com/JeffShanCha) 以 MIT 许可证
 
 这是 0.1.0 我最喜欢的新能力。在普通正文的行尾输入冒号加名称，比如 `:car`，一个 Lucide 图标联想列表就会弹出来：
 
-![输入 :car 弹出的 Lucide 图标联想列表](Attachments/icon-suggest.png)
+![输入 :car 弹出的 Lucide 图标联想列表](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847378.png)
 *每行显示图标预览、`:名称:` 短代码和所属 Lucide 分类，回车即插入。*
 
 排序按匹配质量分级：名称完全一致 > 整词前缀 > 普通前缀 > 词首匹配 > 子串包含 > 子序列匹配，最多显示 10 条。上下方向键挑选，回车插入短代码，光标停在闭合冒号之后。
@@ -85,17 +85,17 @@ SlashPlus 基于 [JeffShanCha](https://github.com/JeffShanCha) 以 MIT 许可证
 
 联想适合「我知道名字」的场景；想慢慢逛，就用搜索器。「高级 → 表情」子菜单有两个入口，输入 `/表情` 直达：
 
-![搜索表情找到子菜单与两个搜索器](Attachments/emoji-menu.png)
+![搜索表情找到子菜单与两个搜索器](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847379.png)
 *Emojiall 表情与 Lucide 图标，一个子菜单收纳。*
 
 **Emoji 搜索器**收录 Emojiall 全部 1,858 个表情，带中文名称与短代码，11 个分类筛选（笑脸、手势、人物、动物、自然、食物、出行、物品、活动、符号、旗帜），实时结果计数，卡片网格回车即插。结果最多显示前 300 个，底部会提示你继续输入缩小范围。
 
-![Emoji 搜索器的分类筛选与卡片网格](Attachments/emoji.png)
+![Emoji 搜索器的分类筛选与卡片网格](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847380.png)
 *分类 chips、结果计数与表情卡片。*
 
 **Lucide 搜索器**收录全部 2,537 个图标和官网 45 个官方分类，分类标签分两行横向滚动，可与搜索组合。更好玩的是样式自定义器：颜色、描边宽度（0.5–4 px）、尺寸（12–48）都能调，卡片实时预览。
 
-![Lucide 图标搜索器的官方分类与样式自定义器](Attachments/lucide-finder.png)
+![Lucide 图标搜索器的官方分类与样式自定义器](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847381.png)
 *自定义器默认折叠为一行，展开后是三行对齐的滑杆与色板。*
 
 非默认样式会编码进短代码，例如 `:phone-call|e03131|3|30:`——十六进制颜色不带 `#`，这样 Markdown 永远不会把它误认成标签。全部保持默认时，插入的就是干净的 `:图标名:`。
@@ -104,7 +104,7 @@ SlashPlus 基于 [JeffShanCha](https://github.com/JeffShanCha) 以 MIT 许可证
 
 选中单行普通文字，「文字颜色 / 字号」工具栏自动浮出：十二色相环的 12 种色相、自定义 `#RRGGBB`，还有一个收录 210 种常用颜色的下拉框（按中文名、英文名或 HEX 搜索）；字号从 12 到 70 共 15 档，外加「默认」。
 
-![文字颜色与字号弹窗](Attachments/text-style.png)
+![文字颜色与字号弹窗](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847382.png)
 *色相、自定义 HEX、字号网格与实时预览，确认后点「应用」。*
 
 格式以行内 HTML `span` 保存，停用插件后阅读模式依然显示；重新完整选中已设样式的文字可以继续调整，不会重复嵌套标签；「恢复默认颜色与字号」一键还原。为保护笔记，代码、属性、链接、多行选区和含 Markdown 标记的选区一律不处理——取消操作也绝不改动原文。
@@ -113,7 +113,7 @@ SlashPlus 基于 [JeffShanCha](https://github.com/JeffShanCha) 以 MIT 许可证
 
 输入 `/多维表格`，Bases 表格与列表视图直接列出，菜单右侧标明所需的核心插件。Bases 的每一行是一篇笔记，新建视图默认筛选当前目录及其子目录的 Markdown 文件。
 
-![搜索多维表格找到 Bases 表格与列表视图](Attachments/data-views.png)
+![搜索多维表格找到 Bases 表格与列表视图](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847383.png)
 *Bases 视图入口，依赖标注一目了然。*
 
 Mermaid 流程图、思维导图、甘特图、UML 类图／时序图／状态图、饼图、柱状图、折线图、时间线、实体关系图——11 种图表模板即插即用。Canvas、Tasks、Dataview、Meta Bind、Maps、Templater、Tracker、Excalidraw、Kanban 等插件也都有对应入口，菜单会标明缺少的依赖和版本要求，但绝不会替你自动安装任何东西。
