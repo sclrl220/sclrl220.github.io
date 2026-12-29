@@ -231,11 +231,11 @@ hr {
 
 .latest .meta { margin: 0 0 0.5em; }
 
-.excerpt { color: var(--tx-2); margin: 0; }
+.excerpt { color: var(--tx-2); margin: 0; font-size: 0.875em; line-height: 1.4; }
 
 .more {
   font-family: var(--font-sans);
-  font-size: 0.9rem;
+  font-size: 1em;
   white-space: nowrap;
 }
 
