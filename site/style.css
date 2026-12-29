@@ -229,8 +229,36 @@ hr {
   font-variant-numeric: tabular-nums;
 }
 
-.post-list a { color: var(--tx); }
-.post-list a:hover { color: var(--link); }
+.post-list a {
+  color: var(--tx);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--ui-3);
+}
+.post-list a:hover {
+  color: var(--link);
+  text-decoration-color: var(--link);
+}
+
+/* ---------- 面包屑与页标题 ---------- */
+
+.crumb {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  color: var(--tx-3);
+  margin: 0 0 2.5rem;
+}
+.crumb a { color: var(--tx); }
+.crumb a:hover { color: var(--link); }
+.crumb .sep { color: var(--tx-3); }
+
+.page-title {
+  font-size: 2rem;
+  margin: 0 0 1.5rem;
+  line-height: 1.25;
+}
+.page-title .muted { color: var(--tx-3); }
+.page-title .sep { color: var(--tx-3); font-weight: 400; }
 
 @media (max-width: 30rem) {
   .post-list li { grid-template-columns: 1fr; gap: 0; }

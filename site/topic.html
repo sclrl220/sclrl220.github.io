@@ -1,5 +1,9 @@
-<h1>{{TOPIC_NAME}}</h1>
-<p class="count">{{POST_COUNT}} posts · <a href="/writing/">查看全部</a></p>
+<nav class="crumb"><a href="/">{{SITE_NAME}}</a> <span class="sep">/</span> <a href="/writing/">Writing</a></nav>
+
+<h1 class="page-title"><span class="muted">Topics</span> <span class="sep">/</span> {{TOPIC_NAME}}</h1>
+
+<p class="count">{{POST_COUNT}} entries about this topic</p>
+
 <ul class="post-list">
 {{POST_ROWS}}
 </ul>

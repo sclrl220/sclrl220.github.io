@@ -765,9 +765,10 @@ def build() -> None:
     for t, items in topics.items():
         write_text(OUT / "topics" / t / "index.html", page(
             "topic.html",
-            {"TOPIC_NAME": esc(t), "POST_ROWS": topic_rows(items),
+            {"SITE_NAME": esc(SITE_NAME), "TOPIC_NAME": esc(t),
+             "POST_ROWS": home_rows(items),
              "POST_COUNT": len(items), "YEAR": year},
-            title=f"{t} · {SITE_NAME}",
+            title=f"Topics / {t} · {SITE_NAME}",
             description=f"主题「{t}」下的全部文章。",
             canonical=BASE + href(f"/topics/{t}/"),
         ))
