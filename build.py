@@ -7,6 +7,7 @@
 用法：python3 build.py
 
 front matter（由 Copilot skill 写入）：
+    title:       文章标题（= vault 里的笔记文件名，不含 .md）
     url:         完整线上地址，末段即 slug
     published:   YYYY-MM-DD，空则视为草稿
     tags:        状态标签，必须含 status/published 才构建
@@ -611,7 +612,7 @@ def load_posts() -> list:
             print(f"  [draft] {src.name}")
             continue
 
-        title = src.stem
+        title = str(meta.get("title", "")).strip() or src.stem
         slug = slugify(str(meta.get("slug", "")) or "")
         if not slug:
             url = str(meta.get("url", "")).strip()
