@@ -4,52 +4,97 @@
 
 线上地址：<https://sclrl220.github.io>
 
-## 技术
+## 架构
 
-纯静态 HTML / CSS / JS，配一个 Python 构建脚本（唯一依赖 `markdown`），托管于 GitHub Pages。推送到 `master` 后，Actions 工作流 `Rebuild site from blog/` 自动重建索引。
+纯静态站点，零第三方依赖。
+
+```
+Obsidian 库写笔记
+      │  Copilot Chat 里打 /publish
+      ▼
+skill 校验 front matter → 复制到 posts/ → git push
+      ▼
+GitHub Actions 跑 build.py（Python 标准库）
+      ▼
+产物上传为 Pages artifact → 部署
+```
+
+- **构建产物不入库**，仓库只存源文件，git 历史干净
+- workflow 只有 `contents: read`，**无写权限**，不会回推
+- 不发布就是草稿 —— 不调 skill，笔记永远留在库里
 
 ## 目录
 
 | 路径 | 说明 |
 |---|---|
-| `blog/` | 文章（Markdown 或 HTML）与 `images/` 配图 |
-| `p/about.html` | About 页 |
-| `index.html` | 首页（手工版式 + 生成区块） |
-| `archives/` | 归档页（自动生成） |
-| `atom.xml` / `sitemap.xml` | RSS 与站点地图（自动生成） |
-| `css/` `js/` `fancybox/` | 样式、脚本与图片灯箱 |
-| `build.py` | 构建脚本 |
-| `.github/workflows/build-site.yml` | 自动重建工作流 |
+| `posts/` | 文章源文件（Markdown）与 `images/` 配图 |
+| `site/layout.html` | 页面外壳，`{{TOKEN}}` 占位符 |
+| `site/index.html` | 首页，只展示最新一篇 |
+| `site/writing.html` | 文章列表，日期 + 标题两列 |
+| `site/topic.html` | 主题聚合页 |
+| `site/post.html` | 文章页 |
+| `site/about.html` | 关于页，手写内容 |
+| `site/404.html` | 错误页 |
+| `site/style.css` | Flexoki 配色 + 排版，明暗双套 |
+| `build.py` | 生成器，Python 3.8+ 标准库 |
+| `.github/workflows/deploy.yml` | 构建并部署到 GitHub Pages |
 
 ## 写一篇文章
 
-1. 新建 `blog/<slug>.md`，带 YAML front matter：
+1. 在 Obsidian 库里用 `Templates/Post Template.md` 新建笔记，文件名即标题。
+2. 写完后在 Copilot Chat 里打 `/publish`。
+3. skill 会：生成英文 slug → 让你确认 → 写 `url` / `published` / `status` → 搬运配图 → 复制到 `posts/` → 提交推送。
+4. Actions 自动构建，约 1-2 分钟后上线。
 
-   ```yaml
-   ---
-   title: 标题
-   date: YYYY-MM-DD
-   description: 摘要
-   teaser: 可选，首页/归档短摘要（优先于 description）
-   ---
-   ```
+### front matter
 
-2. 图片放 `blog/images/`，正文用相对路径 `images/xxx.png` 引用；首张图自动作为展示图。
-3. 推送到 `master`，Actions 自动渲染文章页并更新首页、归档、RSS、站点地图。
-
-本地构建：
-
-```bash
-pip install -r requirements.txt
-python build.py
+```yaml
+---
+categories:
+  - "[[_Posts]]"       # 构建时忽略
+author:
+  - "[[sclrl220]]"     # 页面显示为作者名，链接到首页
+url: https://sclrl220.github.io/posts/my-post/
+created: 2026-12-29
+published: 2026-12-29   # 空 = 草稿，skill 拒绝发布
+topics: [随笔, 工具]
+status: published       # 必须为 published 才会被构建
+---
 ```
 
-## 约定
+- **`slug`** 由 `url` 末段决定。只能用小写字母、数字、连字符，且必须唯一。
+- **`published`** 首次发布时由 skill 填当天日期；已存在则保留原值。
+- **`topics`** 生成 `/topics/<主题>/` 聚合页。
 
-- `<!-- BEGIN:GENERATED:xxx -->` 包裹的区块会被构建覆盖，其余手工文案与版式保持不变。
-- 已有 HTML 文章按原样参与索引（解析 `post-title`、`time`、`description`）。
-- 提交信息含 `[skip ci]` 可跳过自动重建。
+## 正文支持的语法
+
+标题、段落、粗体、斜体、删除线、行内代码、围栏代码块、引用、有序 / 无序 / 任务列表（含嵌套）、表格、链接、图片、分割线。
+
+Obsidian 扩展：
+
+| 语法 | 行为 |
+|---|---|
+| `[[另一篇]]` | 目标已发布 → 站内链接；未发布 → 纯文本（不留死链） |
+| `[[另一篇\|别名]]` | 同上，显示别名 |
+| `![[图.png]]` | 从 `posts/images/` 取图 |
+| `> [!note] 标题` | callout，8 种配色 |
+
+**不支持**：数学公式、语法高亮、脚注、原始 HTML（会被转义）。
+
+外链图片（`![alt](https://...)`）原样保留，不搬运。
+
+## 本地构建
+
+```bash
+python3 build.py
+```
+
+产物输出到 `public/`（已在 `.gitignore` 中）。零依赖，不需要 `pip install`。
+
+## 配色
+
+[Flexoki](https://stephango.com/flexoki)，由 Steph Ango 设计，MIT 授权。按 `D` 键或点页头按钮切换明暗主题。
 
 ## 致谢
 
-设计源自 [WBB](https://wbb.beauty)，内容风格参考 I Just Wanna Blog。
+设计参考 [stephango.com](https://stephango.com)。
