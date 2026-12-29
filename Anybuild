@@ -1,16 +1,18 @@
 # 半页 — Python 构建 + 静态托管
-# Python 只在构建阶段使用，产物交给 static-web-server 托管
+# 借 mkdocs provider 的 config 字段集（同时含 python 与 sws 字段），
+# 但不使用 mkdocs_build，构建步骤自己组装
 
 load("//anybuild:serve.bzl", "build")
-load("//anybuild/tools:python.bzl", "python_build", "python_config")
+load("//anybuild/tools:mkdocs.bzl", "mkdocs_config")
+load("//anybuild/tools:python.bzl", "python_build")
 load("//anybuild/tools:staticfile.bzl", "staticfile_serve")
 
-config = python_config(
+config = mkdocs_config(
     schema = 1,
+    python_extra_dependencies = [],
     python_version = "3.13",
     uv_version = "0.8.15",
     sws_version = "2.38.0",
-    static_dir = "public",
 )
 
 # serving = False：只借 Python 工具链跑构建，不启动 Python 运行时
@@ -20,9 +22,7 @@ site = mount("static_app")
 
 docs = build(
     steps = py.steps + [
-        run("python3 build.py", group = "build"),
-        workdir(site.path),
-        copy("public", ".", ignore = [".git"]),
+        run("python3 build.py && cp -r public/. {}/".format(site.path), group = "build"),
     ],
     serve_deps = py.serve_deps,
     mounts = [site],
@@ -30,4 +30,4 @@ docs = build(
     static_config = None,
 )
 
-staticfile_serve(config, docs, name = "sclrlflow", provider = "staticfile")
+staticfile_serve(config, docs, name = "sclrlflow", provider = "mkdocs")
