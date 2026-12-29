@@ -43,30 +43,31 @@ GitHub Actions 跑 build.py（Python 标准库）
 
 ## 写一篇文章
 
-1. 在 Obsidian 库里用 `Templates/Post Template.md` 新建笔记，文件名即标题。
+1. 在 Obsidian 库里用 `Templates/Post Template.md` 新建笔记，文件名默认即标题（front matter 有 `title` 时以它为准）。
 2. 写完后在 Copilot Chat 里打 `/publish`。
-3. skill 会：生成英文 slug → 让你确认 → 写 `url` / `published` / `status` → 搬运配图 → 复制到 `posts/` → 提交推送。
+3. skill 会：生成英文 slug → 让你确认 → 写 `url` / `published` / `tags: status/published` → 搬运配图 → 复制到 `posts/` → 提交推送。
 4. Actions 自动构建，约 1-2 分钟后上线。
 
 ### front matter
 
 ```yaml
 ---
-categories:
-  - "[[_Posts]]"       # 构建时忽略
-author:
-  - "[[sclrl220]]"     # 页面显示为作者名，链接到首页
+title: 我的文章标题      # 缺省取文件名（不含 .md）
+description: 一句话摘要   # 缺省取正文首段
 url: https://sclrl220.github.io/posts/my-post/
 created: 2026-12-29
 published: 2026-12-29   # 空 = 草稿，skill 拒绝发布
 topics: [随笔, 工具]
-status: published       # 必须为 published 才会被构建
+tags:
+  - status/published    # 必须含此标签才会被构建
 ---
 ```
 
-- **`slug`** 由 `url` 末段决定。只能用小写字母、数字、连字符，且必须唯一。
+- **`tags` + `published`**：`tags` 必须含 `status/published`，且 `published` 是 `YYYY-MM-DD` 日期，两条同时满足才会被构建，否则按草稿跳过。
+- **`slug`** 依次取 `slug` 字段 → `url` 末段 → 标题。只能用小写字母、数字、连字符，且必须唯一。
 - **`published`** 首次发布时由 skill 填当天日期；已存在则保留原值。
 - **`topics`** 生成 `/topics/<主题>/` 聚合页。
+- 其余字段（`categories`、`author`、`created` 等）只保留在源文件里，不参与页面渲染。
 
 ## 正文支持的语法
 
