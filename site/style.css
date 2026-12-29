@@ -313,6 +313,8 @@ hr {
 }
 .page-title .muted { color: var(--tx-3); }
 .page-title .sep { color: var(--tx-3); font-weight: 400; }
+.page-title a { color: inherit; }
+.page-title a:hover { color: var(--link); text-decoration: none; }
 
 @media (max-width: 30rem) {
   .post-list li { grid-template-columns: 1fr; gap: 0; }

@@ -768,7 +768,7 @@ def build() -> None:
     for t, items in topics.items():
         write_text(OUT / "topics" / t / "index.html", page(
             "topic.html",
-            {"TOPIC_NAME": esc(t),
+            {"TOPIC_NAME": esc(t), "TOPIC_HREF": esc(href(f"/topics/{t}/")),
              "POST_ROWS": home_rows(items),
              "POST_COUNT": len(items), "YEAR": year},
             title=f"Topics / {t} · {SITE_NAME}",
