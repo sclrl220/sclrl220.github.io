@@ -171,20 +171,40 @@ hr {
 
 /* ---------- 首页 ---------- */
 
+.eyebrow {
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  color: var(--tx-3);
+  margin: 0 0 1.25rem;
+}
+
+.home-block { margin: 0; }
+
 .latest h1 { font-size: 1.75rem; margin-bottom: 0.4rem; }
 .latest h1 a { color: var(--tx); }
 .latest h1 a:hover { color: var(--link); text-decoration: none; }
 
-.excerpt { color: var(--tx-2); margin: 0 0 1rem; }
+.excerpt { color: var(--tx-2); margin: 0; }
 
 .more {
   font-family: var(--font-sans);
   font-size: 0.9rem;
+  white-space: nowrap;
 }
 
-.latest.empty h1,
-.latest.empty .meta,
-.latest.empty .excerpt { display: none; }
+.topic-cloud {
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  line-height: 1.9;
+  color: var(--tx-2);
+  margin: 0;
+}
+.topic-cloud a { color: var(--tx); }
+
+.home-empty { display: none; color: var(--tx-3); margin: 0; }
+.home.is-empty .home-block,
+.home.is-empty hr { display: none; }
+.home.is-empty .home-empty { display: block; }
 
 /* ---------- 列表 ---------- */
 

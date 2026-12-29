@@ -1,6 +1,29 @@
-<article class="latest">
-  <h1><a href="{{POST_URL}}">{{POST_TITLE}}</a></h1>
-  <p class="meta"><time datetime="{{POST_DATE}}">{{POST_DATE}}</time> · {{POST_MINUTES}} minute read</p>
-  <p class="excerpt">{{POST_EXCERPT}}</p>
-  <p><a class="more" href="{{POST_URL}}">Keep reading →</a></p>
-</article>
+<div class="home{{HOME_CLASS}}">
+
+  <section class="home-block">
+    <p class="eyebrow">Latest</p>
+    <article class="latest">
+      <h1><a href="{{POST_URL}}">{{POST_TITLE}}</a></h1>
+      <p class="meta"><time datetime="{{POST_DATE_ISO}}">{{POST_DATE_LONG}}</time> · {{POST_MINUTES}} minute read</p>
+      <p class="excerpt">{{POST_EXCERPT}} <a class="more" href="{{POST_URL}}">Keep reading →</a></p>
+    </article>
+  </section>
+
+  <hr>
+
+  <section class="home-block">
+    <p class="eyebrow">Topics</p>
+    <p class="topic-cloud">{{TOPIC_LINKS}}</p>
+  </section>
+
+  <hr>
+
+  <section class="home-block">
+    <p class="eyebrow">Writing</p>
+    <ul class="post-list">
+{{POST_ROWS}}
+    </ul>
+  </section>
+
+  <p class="home-empty">还没有文章。</p>
+</div>

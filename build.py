@@ -171,7 +171,25 @@ def strip_md(text: str) -> str:
 
 def truncate(text: str, limit: int = 160) -> str:
     text = " ".join(text.split())
-    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+    return text if len(text) <= limit else text[:limit].rstrip() + " →"
+
+
+MONTHS = ["January", "February", "March", "April", "May", "June",
+          "July", "August", "September", "October", "November", "December"]
+
+
+def long_date(iso: str) -> str:
+    """2025-10-20 → October 20, 2025"""
+    try:
+        y, m, d = iso.split("-")
+        return f"{MONTHS[int(m) - 1]} {int(d)}, {y}"
+    except (ValueError, IndexError):
+        return iso
+
+
+def ym(iso: str) -> str:
+    """2025-10-20 → 2025 · 10"""
+    return f"{iso[:4]} · {iso[5:7]}" if len(iso) >= 7 else iso
 
 
 def heading_id(text: str) -> str:
@@ -639,6 +657,23 @@ def topic_rows(items: list) -> str:
     )
 
 
+def home_rows(items: list) -> str:
+    """首页 Writing 段：年份 · 月份 + 标题。"""
+    return "\n".join(
+        f'<li><time datetime="{esc(p.date)}">{esc(ym(p.date))}</time>'
+        f'<a href="{esc(href(p.url))}">{esc(p.title)}</a></li>'
+        for p in items
+    )
+
+
+def topic_links(topics: dict) -> str:
+    """首页 Topics 段：逗号分隔的主题链接。"""
+    return ", ".join(
+        f'<a href="{esc(href("/topics/" + t + "/"))}">{esc(t)}</a>'
+        for t in sorted(topics)
+    )
+
+
 def build() -> None:
     posts = load_posts()
     ctx = Ctx(
@@ -681,38 +716,40 @@ def build() -> None:
         )
         write_text(OUT / "posts" / p.slug / "index.html", html_out)
 
-    # 首页：只有最新一篇
+    # 主题索引（首页 Topics 段与主题页共用）
+    topics: dict = {}
+    for p in posts:
+        for t in p.topics:
+            topics.setdefault(t, []).append(p)
+
+    # 首页：Latest + Topics + Writing 三段
     if posts:
         latest = posts[0]
-        index_body = page(
-            "index.html",
-            {
-                "POST_TITLE": esc(latest.title),
-                "POST_URL": esc(href(latest.url)),
-                "POST_DATE": esc(latest.date),
-                "POST_MINUTES": latest.minutes,
-                "POST_EXCERPT": esc(latest.description),
-                "YEAR": year,
-            },
-            title=SITE_NAME,
-            description="没有喧闹，没有噱头，只写值得落笔的东西。",
-            canonical=BASE + "/",
-        )
+        tokens = {
+            "HOME_CLASS": "",
+            "POST_TITLE": esc(latest.title),
+            "POST_URL": esc(href(latest.url)),
+            "POST_DATE_ISO": esc(latest.date),
+            "POST_DATE_LONG": esc(long_date(latest.date)),
+            "POST_MINUTES": latest.minutes,
+            "POST_EXCERPT": esc(truncate(latest.description, 200)),
+            "TOPIC_LINKS": topic_links(topics),
+            "POST_ROWS": home_rows(posts),
+            "YEAR": year,
+        }
     else:
-        index_body = page(
-            "index.html",
-            {
-                "POST_TITLE": "", "POST_URL": "", "POST_DATE": "",
-                "POST_MINUTES": "", "POST_EXCERPT": "", "YEAR": year,
-            },
-            title=SITE_NAME,
-            description="没有喧闹，没有噱头，只写值得落笔的东西。",
-            canonical=BASE + "/",
-        )
-        index_body = index_body.replace(
-            '<article class="latest">', '<article class="latest empty">'
-        ).replace("Keep reading →", "")
-    write_text(OUT / "index.html", index_body)
+        tokens = {
+            "HOME_CLASS": " is-empty",
+            "POST_TITLE": "", "POST_URL": "", "POST_DATE_ISO": "",
+            "POST_DATE_LONG": "", "POST_MINUTES": "", "POST_EXCERPT": "",
+            "TOPIC_LINKS": "", "POST_ROWS": "", "YEAR": year,
+        }
+    write_text(OUT / "index.html", page(
+        "index.html", tokens,
+        title=SITE_NAME,
+        description="没有喧闹，没有噱头，只写值得落笔的东西。",
+        canonical=BASE + "/",
+    ))
 
     # 列表页
     write_text(OUT / "writing" / "index.html", page(
@@ -724,10 +761,6 @@ def build() -> None:
     ))
 
     # 主题页
-    topics: dict = {}
-    for p in posts:
-        for t in p.topics:
-            topics.setdefault(t, []).append(p)
     for t, items in topics.items():
         write_text(OUT / "topics" / t / "index.html", page(
             "topic.html",
