@@ -764,14 +764,9 @@ def build() -> None:
 
     # 主题页
     for t, items in topics.items():
-        brand = (
-            f'<nav class="crumb" aria-label="面包屑">'
-            f'<a href="/">{esc(SITE_NAME)}</a> <span class="sep">/</span> '
-            f'<a href="/writing/">Writing</a></nav>'
-        )
         write_text(OUT / "topics" / t / "index.html", page(
             "topic.html",
-            {"TOPIC_NAME": esc(t), "HEADER_BRAND": brand,
+            {"TOPIC_NAME": esc(t),
              "POST_ROWS": home_rows(items),
              "POST_COUNT": len(items), "YEAR": year},
             title=f"Topics / {t} · {SITE_NAME}",
