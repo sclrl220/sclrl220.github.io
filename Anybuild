@@ -9,6 +9,8 @@ config = python_config(
     schema = 1,
     python_version = "3.13",
     uv_version = "0.8.15",
+    sws_version = "2.38.0",
+    static_dir = "public",
 )
 
 # serving = False：只借 Python 工具链跑构建，不启动 Python 运行时
@@ -19,6 +21,8 @@ site = mount("static_app")
 docs = build(
     steps = py.steps + [
         run("python3 build.py", group = "build"),
+        workdir(site.path),
+        copy("public", ".", ignore = [".git"]),
     ],
     serve_deps = py.serve_deps,
     mounts = [site],
