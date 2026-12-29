@@ -175,19 +175,6 @@ def truncate(text: str, limit: int = 160) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + " →"
 
 
-MONTHS = ["January", "February", "March", "April", "May", "June",
-          "July", "August", "September", "October", "November", "December"]
-
-
-def long_date(iso: str) -> str:
-    """2025-10-20 → October 20, 2025"""
-    try:
-        y, m, d = iso.split("-")
-        return f"{MONTHS[int(m) - 1]} {int(d)}, {y}"
-    except (ValueError, IndexError):
-        return iso
-
-
 def ym(iso: str) -> str:
     """2025-10-20 → 2025 · 10"""
     return f"{iso[:4]} · {iso[5:7]}" if len(iso) >= 7 else iso
@@ -706,21 +693,12 @@ def build() -> None:
     # 文章页
     for p in posts:
         body_html = render_markdown(p.body, ctx)
-        topics_html = ""
-        if p.topics:
-            links = "".join(
-                f'<a class="topic" href="{esc(href("/topics/" + t + "/"))}">{esc(t)}</a>'
-                for t in p.topics
-            )
-            topics_html = f'<p class="topics">{links}</p>'
         html_out = page(
             "post.html",
             {
                 "POST_TITLE": esc(p.title),
                 "POST_DATE": esc(p.date),
                 "POST_MINUTES": p.minutes,
-                "POST_AUTHOR": esc(AUTHOR),
-                "POST_TOPICS": topics_html,
                 "POST_BODY": body_html,
                 "YEAR": year,
             },
@@ -744,8 +722,7 @@ def build() -> None:
             "HOME_CLASS": "",
             "POST_TITLE": esc(latest.title),
             "POST_URL": esc(href(latest.url)),
-            "POST_DATE_ISO": esc(latest.date),
-            "POST_DATE_LONG": esc(long_date(latest.date)),
+            "POST_DATE": esc(latest.date),
             "POST_MINUTES": latest.minutes,
             "POST_EXCERPT": esc(truncate(latest.description, 200)),
             "TOPIC_LINKS": topic_links(topics),
@@ -755,8 +732,8 @@ def build() -> None:
     else:
         tokens = {
             "HOME_CLASS": " is-empty",
-            "POST_TITLE": "", "POST_URL": "", "POST_DATE_ISO": "",
-            "POST_DATE_LONG": "", "POST_MINUTES": "", "POST_EXCERPT": "",
+            "POST_TITLE": "", "POST_URL": "", "POST_DATE": "",
+            "POST_MINUTES": "", "POST_EXCERPT": "",
             "TOPIC_LINKS": "", "POST_ROWS": "", "YEAR": year,
         }
     write_text(OUT / "index.html", page(
