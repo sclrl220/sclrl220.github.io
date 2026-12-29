@@ -10,7 +10,8 @@ topics:
   - Obsidian
 tags:
   - status/published
-description: SlashPlus 0.1.0 发布：在 Obsidian 里敲一条斜杠，就能插入写作格式与提示块，输入 :car 联想 Lucide 图标，还能搜索 1,858 个表情与 2,537 个图标——顺带聊聊 250 KB 体积背后的工程取舍。
+title: Obsidian斜杠命令增强-SlashPlus插件
+description: SlashPlus 0.1.0 发布：一条斜杠唤出 Obsidian 的写作格式、提示块、图标联想与表情搜索，也聊聊 250 KB 体积背后的工程取舍。
 ---
 # Obsidian斜杠命令增强-SlashPlus插件
 
