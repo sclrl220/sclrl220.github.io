@@ -197,7 +197,7 @@ hr {
 
 .home-block { margin: 0; }
 
-.latest h1 { font-size: 1.75rem; margin-bottom: 0.4rem; }
+.latest h1 { font-size: 1.6rem; margin-bottom: 0.4rem; }
 .latest h1 a { color: var(--tx); }
 .latest h1 a:hover { color: var(--link); text-decoration: none; }
 
