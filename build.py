@@ -239,7 +239,8 @@ class Ctx:
             out = src
         else:
             out = "/images/" + quote(src.split("/")[-1])
-        return f'<img src="{esc(out)}" alt="{esc(alt)}" loading="lazy">'
+        attr = ' referrerpolicy="no-referrer"' if "gitee.com" in out else ""
+        return f'<img src="{esc(out)}" alt="{esc(alt)}" loading="lazy"{attr}>'
 
     def link(self, text: str, url: str) -> str:
         url = url.strip()
