@@ -160,7 +160,7 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--tx);
   margin: 2.5rem 0 0.75rem;
 }
-h1 { font-size: 1.6rem; margin-top: 0; }
+h1 { font-size: 23.8px; line-height: 1.25; margin-top: 0; }
 h2 { font-size: 1.25rem; }
 h3 { font-size: 1.05rem; }
 
@@ -197,9 +197,14 @@ hr {
 
 .home-block { margin: 0; }
 
-.latest h1 { font-size: 1.6rem; margin-bottom: 0.4rem; }
+.latest h1 { font-size: 16.8px; line-height: 1.3; margin: 0 0 8.4px; }
 .latest h1 a { color: var(--tx); }
 .latest h1 a:hover { color: var(--link); text-decoration: none; }
+
+/* 文章详情页标题：按截图规格 23.8px / 上 35.7px / 下 5.95px / 行高 1.25 */
+.post h1 { font-size: 23.8px; line-height: 1.25; margin: 35.7px 0 5.95px; }
+
+.latest .meta { margin: 0 0 8.4px; }
 
 .excerpt { color: var(--tx-2); margin: 0; }
 
@@ -307,7 +312,7 @@ hr {
 .site-header .crumb a:hover { text-decoration: none; }
 
 .page-title {
-  font-size: 2rem;
+  font-size: 23.8px;
   margin: 0 0 1.5rem;
   line-height: 1.25;
 }
