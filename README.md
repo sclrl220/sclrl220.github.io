@@ -31,7 +31,8 @@ GitHub Actions 跑 build.py（Python 标准库）
 | `site/layout.html` | 页面外壳，`{{TOKEN}}` 占位符 |
 | `site/index.html` | 首页，只展示最新一篇 |
 | `site/writing.html` | 文章列表，日期 + 标题两列 |
-| `site/topic.html` | 主题聚合页 |
+| `site/topic.html` | 主题聚合页（单主题） |
+| `site/topics.html` | 主题索引页，列出全部主题与计数 |
 | `site/post.html` | 文章页 |
 | `site/about.html` | 关于页，手写内容 |
 | `site/404.html` | 错误页 |

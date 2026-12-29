@@ -1,7 +1,7 @@
 <div class="home{{HOME_CLASS}}">
 
   <section class="home-block">
-    <p class="eyebrow">Latest</p>
+    <p class="eyebrow"><a href="{{POST_URL}}">Latest</a></p>
     <article class="latest">
       <h1><a href="{{POST_URL}}">{{POST_TITLE}}</a></h1>
       <p class="meta"><time datetime="{{POST_DATE_ISO}}">{{POST_DATE_LONG}}</time> · {{POST_MINUTES}} minute read</p>
@@ -12,14 +12,14 @@
   <hr>
 
   <section class="home-block">
-    <p class="eyebrow">Topics</p>
+    <p class="eyebrow"><a href="/topics/">Topics</a></p>
     <p class="topic-cloud">{{TOPIC_LINKS}}</p>
   </section>
 
   <hr>
 
   <section class="home-block">
-    <p class="eyebrow">Writing</p>
+    <p class="eyebrow"><a href="/writing/">Writing</a></p>
     <ul class="post-list">
 {{POST_ROWS}}
     </ul>

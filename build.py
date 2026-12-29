@@ -679,6 +679,16 @@ def topic_links(topics: dict) -> str:
     )
 
 
+def topic_index_rows(topics: dict) -> str:
+    """主题索引页：按文章数降序、名称升序。"""
+    ordered = sorted(topics.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    return "\n".join(
+        f'<li><a href="{esc(href("/topics/" + t + "/"))}">{esc(t)}</a>'
+        f'<span class="topic-count">{len(items)}</span></li>'
+        for t, items in ordered
+    )
+
+
 def build() -> None:
     posts = load_posts()
     ctx = Ctx(
@@ -765,6 +775,16 @@ def build() -> None:
         canonical=BASE + "/writing/",
     ))
 
+    # 主题索引页
+    write_text(OUT / "topics" / "index.html", page(
+        "topics.html",
+        {"TOPIC_ROWS": topic_index_rows(topics), "TOPIC_COUNT": len(topics),
+         "POST_COUNT": len(posts), "YEAR": year},
+        title=f"Topics · {SITE_NAME}",
+        description="全部主题，按文章数排序。",
+        canonical=BASE + "/topics/",
+    ))
+
     # 主题页
     for t, items in topics.items():
         brand = (
@@ -831,7 +851,7 @@ def build() -> None:
     # Sitemap
     lastmod = posts[0].date if posts else f"{year}-01-01"
     urls = [(f"{BASE}/", lastmod), (f"{BASE}/writing/", lastmod),
-            (f"{BASE}/about.html", lastmod)]
+            (f"{BASE}/topics/", lastmod), (f"{BASE}/about.html", lastmod)]
     urls += [(BASE + href(p.url), p.date) for p in posts]
     urls += [(BASE + href(f"/topics/{t}/"),
               max(x.date for x in items)) for t, items in topics.items()]

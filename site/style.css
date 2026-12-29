@@ -180,6 +180,8 @@ hr {
   color: var(--tx-3);
   margin: 0 0 1rem;
 }
+.eyebrow a { color: inherit; }
+.eyebrow a:hover { color: var(--link); text-decoration: none; }
 
 .home-block { margin: 0; }
 
@@ -208,6 +210,38 @@ hr {
 .home.is-empty .home-block,
 .home.is-empty hr { display: none; }
 .home.is-empty .home-empty { display: block; }
+
+/* ---------- 主题索引 ---------- */
+
+.topic-index {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.topic-index li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--ui);
+}
+.topic-index li:last-child { border-bottom: 0; }
+
+.topic-index a {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  color: var(--tx);
+}
+.topic-index a:hover { color: var(--link); }
+
+.topic-index .topic-count {
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  color: var(--tx-3);
+  font-variant-numeric: tabular-nums;
+}
 
 /* ---------- 列表 ---------- */
 
