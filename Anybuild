@@ -1,0 +1,29 @@
+# 半页 — Python 构建 + 静态托管
+# Python 只在构建阶段使用，产物交给 static-web-server 托管
+
+load("//anybuild:serve.bzl", "build")
+load("//anybuild/tools:python.bzl", "python_build", "python_config")
+load("//anybuild/tools:staticfile.bzl", "staticfile_serve")
+
+config = python_config(
+    schema = 1,
+    python_version = "3.13",
+    uv_version = "0.8.15",
+)
+
+# serving = False：只借 Python 工具链跑构建，不启动 Python 运行时
+py = python_build(config, serving = False)
+
+site = mount("static_app")
+
+docs = build(
+    steps = py.steps + [
+        run("python3 build.py", group = "build"),
+    ],
+    serve_deps = py.serve_deps,
+    mounts = [site],
+    static_app = site,
+    static_config = None,
+)
+
+staticfile_serve(config, docs, name = "sclrlflow", provider = "staticfile")
