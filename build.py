@@ -784,6 +784,10 @@ def build() -> None:
 
     # 静态资源
     shutil.copyfile(SITE / "style.css", OUT / "style.css")
+    for icon in ("favicon.jpg", "favicon.png", "favicon.ico"):
+        src_icon = SITE / icon
+        if src_icon.is_file():
+            shutil.copyfile(src_icon, OUT / icon)
     write_text(OUT / "about.html", page(
         "about.html", {"YEAR": year},
         title=f"About · {SITE_NAME}",
