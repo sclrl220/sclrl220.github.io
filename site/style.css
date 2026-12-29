@@ -108,6 +108,9 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
 }
 
 .site-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
   font-family: var(--font-sans);
   font-size: 1rem;
   font-weight: 600;
@@ -115,6 +118,15 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
   letter-spacing: 0.02em;
 }
 .site-name:hover { text-decoration: none; color: var(--link); }
+
+.site-logo {
+  display: block;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: 0;
+  border-radius: 50%;
+  flex: none;
+}
 
 .site-nav {
   display: flex;

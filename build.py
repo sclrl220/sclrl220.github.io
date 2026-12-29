@@ -572,7 +572,9 @@ def page(fragment_name: str, ctx_tokens: dict, *, title: str, description: str,
     fragment = read_text(SITE / fragment_name)
     content = fill(fragment, ctx_tokens)
     brand = ctx_tokens.get("HEADER_BRAND") or (
-        f'<a class="site-name" href="/">{esc(SITE_NAME)}</a>'
+        f'<a class="site-name" href="/">'
+        f'<img class="site-logo" src="/favicon.png" alt="" width="22" height="22">'
+        f'{esc(SITE_NAME)}</a>'
     )
     return fill(layout, {
         "TITLE": esc(title),
