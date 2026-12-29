@@ -1,4 +1,4 @@
-# 半页 · sclrl220.github.io
+# <img src="site/favicon.png" alt="" width="30" height="30"> 半页
 
 一个安静的个人博客——没有喧闹，没有噱头，只写值得落笔的东西。
 
@@ -37,6 +37,7 @@ GitHub Actions 跑 build.py（Python 标准库）
 | `site/about.html` | 关于页，手写内容 |
 | `site/404.html` | 错误页 |
 | `site/style.css` | Flexoki 配色 + 排版，明暗双套 |
+| `site/favicon.png` | 站点图标：浏览器标签页、页眉站名前的小图标、apple-touch-icon |
 | `build.py` | 生成器，Python 3.8+ 标准库 |
 | `.github/workflows/deploy.yml` | 构建并部署到 GitHub Pages |
 
