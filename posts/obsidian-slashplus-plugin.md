@@ -29,7 +29,7 @@ SlashPlus 基于 [JeffShanCha](https://github.com/JeffShanCha) 以 MIT 许可证
 
 - 仓库：[SlashPlus](https://github.com/sclrl220/SlashPlus)
 - 下载：[SlashPlus下载](https://github.com/sclrl220/SlashPlus/releases/latest)
-
+![](https://gitee.com/Tyme/cloudpic/raw/master/obs/20261229180847373.png)
 ## 一条斜杠能做什么
 
 在任意可编辑笔记的行首或空格后输入 `/`（也支持 `／`、`、`、`\`），菜单应声而出：
