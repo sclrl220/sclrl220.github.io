@@ -8,7 +8,9 @@ created: 2026-12-29
 published: 2026-12-29
 topics:
   - Obsidian
-status: published
+tags:
+  - status/published
+description:
 ---
 # Obsidian斜杠命令增强-SlashPlus插件
 
