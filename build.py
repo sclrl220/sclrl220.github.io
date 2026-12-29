@@ -1,54 +1,76 @@
 #!/usr/bin/env python3
-"""从 blog/*.md 与 blog/*.html 生成文章页、首页、归档、Atom RSS 与 Sitemap。
+"""零依赖静态站点生成器。
 
-用法：python build.py（依赖见 requirements.txt）
-Markdown 文章放 blog/<slug>.md，支持 YAML front matter（title/date/description/teaser），
-构建时自动渲染为 blog/<slug>.html；图片放 blog/images/，正文写相对路径 images/xxx.png。
-已有 blog/*.html 文章保持原样，同样参与索引生成。
+只读 posts/*.md（已发布的），输出到 public/。
+依赖：Python 3.8+ 标准库。无第三方包。
 
-HTML 文章可解析字段：
-  <h1 class="post-title">标题</h1>
-  <time datetime="YYYY-MM-DD">日期</time>
-  <meta name="description" content="摘要">
-  <meta name="teaser" content="可选：首页/归档短摘要（优先于 description）">
-  正文 .post-body 中的第一张 <img> 自动作为文章展示图。
+用法：python3 build.py
 
-页面中由 <!-- BEGIN:GENERATED:xxx --> / <!-- END:GENERATED:xxx --> 包裹的
-区块会被本脚本替换，其余手工文案与版式保持不变。
+front matter（由 Copilot skill 写入）：
+    url:        完整线上地址，末段即 slug
+    published:  YYYY-MM-DD，空则视为草稿
+    status:     必须为 published
+    created:    YYYY-MM-DD
+    topics:     主题列表，生成 /topics/<主题>/
+
+标题取自文件名（去掉 .md）。
+正文支持：标题、段落、粗斜体、删除线、行内代码、围栏代码块、引用、
+有序/无序/任务列表（含嵌套）、表格、链接、图片、分割线、
+[[wikilink]]、![[图片]]、> [!type] callout。
+不支持：数学公式、语法高亮、脚注、原始 HTML（转义，不 passthrough）。
 """
 from __future__ import annotations
 
-import base64
-import hashlib
 import html
+import math
 import re
-from dataclasses import dataclass
+import shutil
+import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent
-BLOG_DIR = ROOT / "blog"
-ANNEX_DIR = BLOG_DIR / "annex"
-ARCHIVES_DIR = ROOT / "archives"
-SITE = "https://sclrl220.github.io"
+POSTS = ROOT / "posts"
+IMAGES = POSTS / "images"
+SITE = ROOT / "site"
+OUT = ROOT / "public"
+
+BASE = "https://sclrl220.github.io"
 SITE_NAME = "半页"
 AUTHOR = "sclrl220"
 
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp"}
+
+CALLOUT_KIND = {
+    "note": "blue", "info": "blue",
+    "tip": "green", "success": "green", "check": "green",
+    "important": "purple", "question": "purple", "help": "purple",
+    "warning": "orange", "example": "orange",
+    "caution": "yellow", "attention": "yellow",
+    "danger": "red", "failure": "red", "bug": "red", "error": "red",
+    "quote": "gray", "cite": "gray", "abstract": "gray",
+    "todo": "gray", "summary": "gray",
+}
+
+
+# ---------------------------------------------------------------- 数据
 
 @dataclass
 class Post:
+    src: Path
     title: str
-    date: str          # YYYY-MM-DD
-    iso_date: str      # ISO 8601 UTC, for Atom
     slug: str
-    url: str           # /blog/<slug>.html
+    date: str
+    created: str
     description: str
-    teaser: str
-    image: str | None  # 相对站点根，如 blog/images/slash-menu.png
+    topics: list
+    body: str
+    minutes: int = 1
+    url: str = ""
 
-    @property
-    def summary(self) -> str:
-        return truncate(self.teaser or self.description, 120)
+    def __post_init__(self) -> None:
+        self.url = f"/posts/{self.slug}/"
 
 
 def read_text(path: Path) -> str:
@@ -57,6 +79,7 @@ def read_text(path: Path) -> str:
 
 
 def write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="\n") as f:
         f.write(content)
 
@@ -65,682 +88,717 @@ def esc(value: str) -> str:
     return html.escape(value, quote=True)
 
 
-def abs_url(path: str) -> str:
-    """站点绝对 URL；非 ASCII 字符做百分号编码（Sitemap / Atom 规范要求）。"""
-    return SITE + quote(path, safe="/")
+# ---------------------------------------------------------------- front matter
+
+FM_RE = re.compile(r"\A---\s*\r?\n(.*?)\r?\n---\s*(?:\r?\n|\Z)", re.S)
+KEY_RE = re.compile(r"^([A-Za-z_][\w-]*)\s*:\s*(.*)$")
+ITEM_RE = re.compile(r"^\s*-\s+(.*)$")
 
 
-def truncate(text: str, limit: int) -> str:
+def yaml_scalar(raw: str) -> str:
+    raw = raw.strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
+        return raw[1:-1]
+    return raw
+
+
+def yaml_value(raw: str):
+    raw = raw.strip()
+    if raw in ("[]", ""):
+        return []
+    if raw.startswith("[") and raw.endswith("]"):
+        inner = raw[1:-1].strip()
+        if not inner:
+            return []
+        return [yaml_scalar(x) for x in inner.split(",") if x.strip()]
+    return yaml_scalar(raw)
+
+
+def parse_front_matter(text: str):
+    """极简 YAML 子集：标量、行内列表、缩进列表。返回 (dict, body)。"""
+    m = FM_RE.match(text)
+    if not m:
+        return {}, text
+    meta: dict = {}
+    key = None
+    for raw in m.group(1).splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        im = ITEM_RE.match(raw)
+        if im and key is not None:
+            if not isinstance(meta.get(key), list):
+                meta[key] = []
+            meta[key].append(yaml_scalar(im.group(1)))
+            continue
+        km = KEY_RE.match(raw)
+        if km:
+            key = km.group(1).lower()
+            val = km.group(2).strip()
+            meta[key] = None if val == "" else yaml_value(val)
+    for k, v in list(meta.items()):
+        if v is None:
+            meta[k] = ""
+    return meta, text[m.end():]
+
+
+# ---------------------------------------------------------------- 工具
+
+def slugify(value: str) -> str:
+    value = unquote(value).strip().lower()
+    value = re.sub(r"[^a-z0-9-]+", "-", value)
+    value = re.sub(r"-{2,}", "-", value).strip("-")
+    return value
+
+
+def reading_minutes(text: str) -> int:
+    cjk = len(re.findall(r"[\u4e00-\u9fff]", text))
+    latin = len(re.findall(r"[A-Za-z0-9]+", text))
+    return max(1, math.ceil((cjk + latin) / 350))
+
+
+def strip_md(text: str) -> str:
+    text = re.sub(r"!\[\[([^\]]+)\]\]", r"\1", text)
+    text = re.sub(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]", r"\1", text)
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"`([^`]*)`", r"\1", text)
+    text = re.sub(r"[#>*_~|]", " ", text)
+    text = " ".join(text.split())
+    # 去掉中日韩字符之间因标记替换产生的多余空格
+    return re.sub(r"(?<=[^\x00-\x7f]) (?=[^\x00-\x7f])", "", text)
+
+
+def truncate(text: str, limit: int = 160) -> str:
     text = " ".join(text.split())
     return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
 
-def iso_utc(raw: str) -> str:
-    raw = raw.strip()
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
-        return raw + "T00:00:00Z"
-    if raw.endswith("Z"):
-        return raw
-    try:
-        from datetime import datetime, timezone
-        dt = datetime.fromisoformat(raw)
-        if dt.tzinfo is not None:
-            dt = dt.astimezone(timezone.utc)
-        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-    except ValueError:
-        return raw
+def heading_id(text: str) -> str:
+    base = strip_md(text).lower()
+    base = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", base)
+    return base.strip("-") or "section"
 
 
-def parse_post(path: Path) -> Post | None:
-    text = read_text(path)
+def href(path: str) -> str:
+    """站内绝对路径，非 ASCII 做百分号编码。"""
+    return quote(path, safe="/#?&=%+")
 
-    title_m = re.search(r'<h1 class="post-title">(.*?)</h1>', text, re.S)
-    if not title_m:
-        title_fallback = re.search(r"<title>(.*?)</title>", text, re.S)
-        if not title_fallback:
-            print(f"[skip] 找不到标题: {path.name}")
-            return None
-        title = re.sub(r"\s*\|\s*" + re.escape(SITE_NAME) + r"\s*$", "", title_fallback.group(1)).strip()
-    else:
-        title = html.unescape(re.sub(r"<[^>]+>", "", title_m.group(1))).strip()
 
-    time_m = re.search(r'<time[^>]*\bdatetime="([^"]+)"', text)
-    if not time_m:
-        print(f"[skip] 找不到日期: {path.name}")
-        return None
-    raw_date = time_m.group(1).strip()
-    date = raw_date[:10]
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
-        print(f"[skip] 日期格式异常: {path.name} ({raw_date})")
+# ---------------------------------------------------------------- 渲染上下文
+
+@dataclass
+class Ctx:
+    titles: dict = field(default_factory=dict)   # 标题 -> url
+    slugs: dict = field(default_factory=dict)    # slug -> url
+    images: set = field(default_factory=set)     # posts/images 下的文件名
+
+    def resolve(self, target: str):
+        name = target.strip()
+        name = re.sub(r"\.md$", "", name, flags=re.I)
+        if name in self.titles:
+            return self.titles[name]
+        s = slugify(name)
+        if s and s in self.slugs:
+            return self.slugs[s]
         return None
 
-    desc_m = re.search(r'<meta name="description" content="([^"]*)"', text)
-    teaser_m = re.search(r'<meta name="teaser" content="([^"]*)"', text)
-    description = html.unescape(desc_m.group(1)).strip() if desc_m else ""
-    teaser = html.unescape(teaser_m.group(1)).strip() if teaser_m else ""
+    def wikilink(self, raw: str) -> str:
+        target, _, alias = raw.partition("|")
+        label = (alias or target).strip()
+        url = self.resolve(target)
+        if url:
+            return f'<a href="{esc(href(url))}">{esc(label)}</a>'
+        return esc(label)
 
-    body_start = text.find('<div class="post-body">')
-    image: str | None = None
-    if body_start != -1:
-        img_m = re.search(r'<img\b[^>]*\bsrc="([^"]+)"', text[body_start:])
-        if img_m:
-            src = img_m.group(1).strip()
-            if src.startswith(("http://", "https://", "data:")):
-                image = src
-            elif src.startswith("/"):
-                image = src.lstrip("/")
+    def embed(self, raw: str) -> str:
+        target = raw.split("|")[0].strip()
+        ext = Path(target).suffix.lower()
+        if ext in IMAGE_EXT:
+            if target in self.images:
+                src = "/images/" + quote(target)
             else:
-                image = "blog/" + src
+                src = "/images/" + quote(target)
+            alt = Path(target).stem
+            return f'<img src="{src}" alt="{esc(alt)}" loading="lazy">'
+        url = self.resolve(target)
+        label = Path(target).stem
+        if url:
+            return f'<a href="{esc(href(url))}">{esc(label)}</a>'
+        return esc(label)
 
-    return Post(
-        title=title,
-        date=date,
-        iso_date=iso_utc(raw_date),
-        slug=path.stem,
-        url=f"/blog/{path.name}",
-        description=description,
-        teaser=teaser,
-        image=image,
+    def image(self, alt: str, src: str) -> str:
+        src = src.strip()
+        if src.startswith(("http://", "https://", "//", "/")):
+            out = src
+        else:
+            out = "/images/" + quote(src.split("/")[-1])
+        return f'<img src="{esc(out)}" alt="{esc(alt)}" loading="lazy">'
+
+    def link(self, text: str, url: str) -> str:
+        url = url.strip()
+        ext = ' rel="noopener"' if url.startswith(("http://", "https://")) else ""
+        return f'<a href="{esc(url)}"{ext}>{esc(text)}</a>'
+
+
+# ---------------------------------------------------------------- 行内渲染
+
+CODE_SPAN = re.compile(r"`([^`]+)`")
+
+ATOMS = re.compile(
+    r"!\[\[([^\]]+)\]\]"
+    r"|!\[([^\]]*)\]\(([^)]+)\)"
+    r"|\[\[([^\]]+)\]\]"
+    r"|\[([^\]]*)\]\(([^)]+)\)"
+)
+
+
+def apply_emphasis(t: str) -> str:
+    t = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
+    t = re.sub(r"__(.+?)__", r"<strong>\1</strong>", t)
+    t = re.sub(r"~~(.+?)~~", r"<del>\1</del>", t)
+    t = re.sub(r"(?<!\*)\*(?!\s)(.+?)(?<!\s)\*(?!\*)", r"<em>\1</em>", t)
+    t = re.sub(r"(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w_])", r"<em>\1</em>", t)
+    return t
+
+
+def render_segment(text: str, ctx: Ctx) -> str:
+    stash: list = []
+
+    def put(markup: str) -> str:
+        stash.append(markup)
+        return f"\x00{len(stash) - 1}\x00"
+
+    def repl(m: re.Match) -> str:
+        if m.group(1) is not None:
+            return put(ctx.embed(m.group(1)))
+        if m.group(2) is not None:
+            return put(ctx.image(m.group(2), m.group(3)))
+        if m.group(4) is not None:
+            return put(ctx.wikilink(m.group(4)))
+        return put(ctx.link(m.group(5), m.group(6)))
+
+    text = ATOMS.sub(repl, text)
+    text = html.escape(text)
+    text = apply_emphasis(text)
+    for i, markup in enumerate(stash):
+        text = text.replace(f"\x00{i}\x00", markup)
+    return text
+
+
+def render_inline(text: str, ctx: Ctx) -> str:
+    parts: list = []
+    last = 0
+    for m in CODE_SPAN.finditer(text):
+        if m.start() > last:
+            parts.append(render_segment(text[last:m.start()], ctx))
+        parts.append(f"<code>{esc(m.group(1))}</code>")
+        last = m.end()
+    if last < len(text):
+        parts.append(render_segment(text[last:], ctx))
+    return "".join(parts)
+
+
+# ---------------------------------------------------------------- 块级渲染
+
+FENCE_RE = re.compile(r"^\s*(```|~~~)\s*([\w+-]*)\s*$")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+HR_RE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
+LIST_RE = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
+QUOTE_RE = re.compile(r"^\s*>")
+TABLE_SEP_RE = re.compile(r"^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$")
+TASK_RE = re.compile(r"^\[([ xX])\]\s+(.*)$")
+CALLOUT_RE = re.compile(r"^\[!(\w+)\]([+-])?\s*(.*)$")
+
+
+def is_block_start(line: str) -> bool:
+    if not line.strip():
+        return True
+    return bool(
+        FENCE_RE.match(line)
+        or HEADING_RE.match(line)
+        or HR_RE.match(line)
+        or LIST_RE.match(line)
+        or QUOTE_RE.match(line)
     )
 
 
-GENERATED_MARK = "<!-- GENERATED_FROM_MD:"
+def render_nodes(nodes: list, ctx: Ctx) -> str:
+    out: list = []
+    i = 0
+    while i < len(nodes):
+        ordered = nodes[i]["ordered"]
+        group = [nodes[i]]
+        i += 1
+        while i < len(nodes) and nodes[i]["ordered"] == ordered:
+            group.append(nodes[i])
+            i += 1
+        tag = "ol" if ordered else "ul"
+        items: list = []
+        for n in group:
+            text = n["text"]
+            cls = ""
+            tm = TASK_RE.match(text)
+            if tm:
+                checked = " checked" if tm.group(1).lower() == "x" else ""
+                inner = (f'<input type="checkbox" disabled{checked}> '
+                         f"{render_inline(tm.group(2), ctx)}")
+                cls = ' class="task"'
+            else:
+                inner = render_inline(text, ctx)
+            if n["lines"]:
+                inner += render_blocks(n["lines"], ctx)
+            if n["children"]:
+                inner += render_nodes(n["children"], ctx)
+            items.append(f"<li{cls}>{inner}</li>")
+        out.append(f"<{tag}>{''.join(items)}</{tag}>")
+    return "\n".join(out)
 
 
-def parse_front_matter(text: str) -> tuple[dict[str, str], str]:
-    m = re.match(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", text, re.S)
-    if not m:
-        return {}, text
-    meta: dict[str, str] = {}
-    for line in m.group(1).splitlines():
+def collect_list(lines: list, i: int):
+    n = len(lines)
+    block: list = []
+    base = None
+    while i < n:
+        line = lines[i]
+        if not line.strip():
+            j = i + 1
+            while j < n and not lines[j].strip():
+                j += 1
+            if j < n:
+                nxt = lines[j]
+                ind = len(nxt) - len(nxt.lstrip())
+                if LIST_RE.match(nxt) or (base is not None and ind > base):
+                    block.append("")
+                    i = j
+                    continue
+            break
+        m = LIST_RE.match(line)
+        if m:
+            ind = len(m.group(1).expandtabs(4))
+            if base is None:
+                base = ind
+            block.append(line)
+            i += 1
+            continue
+        ind = len(line) - len(line.lstrip())
+        if base is not None and ind > base and block:
+            block.append(line)
+            i += 1
+            continue
+        break
+    return block, i
+
+
+def render_list(block: list, ctx: Ctx) -> str:
+    root: list = []
+    stack: list = []
+    for line in block:
+        if not line.strip():
+            continue
+        m = LIST_RE.match(line)
+        if m:
+            indent = len(m.group(1).expandtabs(4))
+            ordered = m.group(2)[0].isdigit()
+            node = {"ordered": ordered, "text": m.group(3), "lines": [], "children": []}
+            while stack and stack[-1][0] > indent:
+                stack.pop()
+            if stack and stack[-1][0] == indent:
+                stack.pop()          # 同级 → 兄弟节点，回到父级再挂
+            if stack:
+                stack[-1][1]["children"].append(node)
+            else:
+                root.append(node)
+            stack.append((indent, node))
+        elif stack:
+            stack[-1][1]["lines"].append(line.strip())
+    return render_nodes(root, ctx)
+
+
+def render_table(rows: list, ctx: Ctx) -> str:
+    def cells(line: str) -> list:
         line = line.strip()
-        if not line or line.startswith("#") or ":" not in line:
+        if line.startswith("|"):
+            line = line[1:]
+        if line.endswith("|"):
+            line = line[:-1]
+        return [c.strip() for c in line.split("|")]
+
+    head = cells(rows[0])
+    body = [cells(r) for r in rows[2:]]
+    th = "".join(f"<th>{render_inline(c, ctx)}</th>" for c in head)
+    trs = []
+    for r in body:
+        tds = "".join(f"<td>{render_inline(c, ctx)}</td>" for c in r)
+        trs.append(f"<tr>{tds}</tr>")
+    return (f'<div class="table-wrap"><table><thead><tr>{th}</tr></thead>'
+            f"<tbody>{''.join(trs)}</tbody></table></div>")
+
+
+def render_quote(inner: list, ctx: Ctx) -> str:
+    m = CALLOUT_RE.match(inner[0].strip()) if inner else None
+    if not m:
+        return f"<blockquote>{render_blocks(inner, ctx)}</blockquote>"
+    kind = m.group(1).lower()
+    title = m.group(3).strip() or kind.capitalize()
+    colour = CALLOUT_KIND.get(kind, "cyan")
+    body = render_blocks(inner[1:], ctx)
+    return (f'<div class="callout callout-{colour}">'
+            f'<p class="callout-title">{esc(title)}</p>'
+            f'<div class="callout-body">{body}</div></div>')
+
+
+def is_cjk(ch: str) -> bool:
+    o = ord(ch)
+    return (0x2E80 <= o <= 0x9FFF or 0xF900 <= o <= 0xFAFF
+            or 0xFF00 <= o <= 0xFF60 or 0x3000 <= o <= 0x303F
+            or 0xFE30 <= o <= 0xFE4F)
+
+
+def join_para(lines: list) -> str:
+    """段内软换行合并。中日韩字符之间不加空格，其余加空格。"""
+    out = lines[0]
+    for nxt in lines[1:]:
+        if not out or not nxt:
+            out += nxt
             continue
-        key, value = line.split(":", 1)
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        meta[key.strip().lower()] = value
-    return meta, text[m.end():]
+        if is_cjk(out[-1]) or is_cjk(nxt[0]):
+            out += nxt
+        else:
+            out += " " + nxt
+    return out
 
 
-def strip_md(text: str) -> str:
-    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"<[^>]+>", "", text)
-    text = re.sub(r"[#>*_`~|-]", " ", text)
-    return " ".join(text.split())
+def render_blocks(lines: list, ctx: Ctx) -> str:
+    out: list = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        line = lines[i]
 
-
-IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"}
-AUDIO_EXT = {".mp3", ".wav", ".m4a", ".ogg", ".oga", ".flac", ".aac"}
-VIDEO_EXT = {".mp4", ".webm", ".mov", ".mkv", ".m4v"}
-DOC_EXT = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip"}
-ANNEX_EXT = IMAGE_EXT | AUDIO_EXT | VIDEO_EXT | DOC_EXT
-
-ANNEX_ANY = re.compile(
-    r"!\[([^\]]*)\]\(([^)]+)\)"
-    r"|!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]"
-    r"|(?<!!)\[([^\]]*)\]\(([^)]+)\)"
-)
-DATA_IMAGE = re.compile(
-    r"^data:image/(png|jpeg|jpg|gif|webp|svg\+xml|bmp|avif);base64,([A-Za-z0-9+/=\s]+)$", re.I,
-)
-COLLECTED_NAME = re.compile(r"^.+-\d{2}-[0-9a-f]{6}\.[A-Za-z0-9]{1,8}$")
-
-
-def _find_source_file(ref: str, md_path: Path) -> Path | None:
-    ref = unquote(ref.split("?", 1)[0].split("#", 1)[0]).strip().strip('"')
-    if not ref:
-        return None
-    base = BLOG_DIR.resolve()
-    candidates = [md_path.parent / ref, BLOG_DIR / ref,
-                  ANNEX_DIR / Path(ref).name, BLOG_DIR / "images" / Path(ref).name]
-    for c in candidates:
-        p = c.resolve()
-        if p.is_file() and base in p.parents:
-            return p
-    name = Path(ref).name
-    for c in sorted(BLOG_DIR.rglob(name)):
-        p = c.resolve()
-        if p.is_file() and base in p.parents:
-            return p
-    return None
-
-
-def _save_collected(raw: bytes, slug: str, index: int, ext: str) -> Path:
-    digest = hashlib.sha256(raw).hexdigest()[:6]
-    dest = ANNEX_DIR / f"{slug}-{index:02d}-{digest}{ext}"
-    if not dest.exists() or dest.read_bytes() != raw:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(raw)
-    return dest
-
-
-def _render_ref(ext: str, label: str, rel: str, embed: bool) -> str:
-    """按附件类型生成引用：嵌入型才渲染媒体标签，普通链接始终保持链接。"""
-    if not embed:
-        return f"[{label}]({rel})"
-    if ext in IMAGE_EXT:
-        return f"![{label}]({rel})"
-    if ext in AUDIO_EXT:
-        return f'\n\n<audio controls preload="metadata" src="{rel}"></audio>\n\n'
-    if ext in VIDEO_EXT:
-        return f'\n\n<video controls preload="metadata" src="{rel}"></video>\n\n'
-    return f"[{label}]({rel})"
-
-
-def collect_annex(body: str, md_path: Path, slug: str) -> tuple[str, set[Path]]:
-    """把 md 引用的附件（图片/音频/视频/PDF 等）归集到 blog/annex/，返回改写后的正文与用到的文件。"""
-    annex_dir = ANNEX_DIR.resolve()
-    images_dir = (BLOG_DIR / "images").resolve()
-    counter = [0]
-    cache: dict[str, Path] = {}
-    touched: set[Path] = set()
-
-    def remember(raw: bytes, ext: str) -> str:
-        key = hashlib.sha256(raw).hexdigest()
-        if key not in cache:
-            counter[0] += 1
-            cache[key] = _save_collected(raw, slug, counter[0], ext)
-        touched.add(cache[key].resolve())
-        return "annex/" + cache[key].name
-
-    def repl(m: re.Match[str]) -> str:
-        if m.group(3) is not None:      # Obsidian ![[附件.ext|300]]
-            ref, label, embed = m.group(3).strip(), Path(m.group(3).strip()).stem, True
-        elif m.group(2) is not None:    # ![alt](path)
-            ref, label, embed = m.group(2).strip(), m.group(1), True
-        else:                           # [文本](path)
-            ref, label, embed = m.group(5).strip(), m.group(4), False
-        if ref.startswith(("http://", "https://", "//", "mailto:", "#")):
-            return m.group(0)
-        dm = DATA_IMAGE.match(ref)
-        if dm:
-            ext = "." + ("jpg" if dm.group(1).lower() == "jpeg" else dm.group(1).lower())
-            raw = base64.b64decode(re.sub(r"\s+", "", dm.group(2)))
-            return f"![{label}]({remember(raw, ext)})"
-        ext = Path(unquote(ref.split("?", 1)[0].split("#", 1)[0])).suffix.lower()
-        if ext not in ANNEX_EXT:
-            if embed:
-                print(f"  [warn] {md_path.name} 附件类型未纳入归集: {ref}")
-            return m.group(0)
-        src = _find_source_file(ref, md_path)
-        if src is None:
-            print(f"  [warn] {md_path.name} 找不到附件: {ref}")
-            return m.group(0)
-        resolved = src.resolve()
-        if annex_dir in resolved.parents:
-            touched.add(resolved)
-            return _render_ref(ext, label, f"annex/{resolved.name}", embed)
-        if images_dir in resolved.parents:   # 已有的手工图片保持原引用，不搬移
-            touched.add(resolved)
-            return _render_ref(ext, label, f"images/{resolved.name}", embed)
-        return _render_ref(ext, label, remember(src.read_bytes(), ext), embed)
-
-    return ANNEX_ANY.sub(repl, body), touched
-
-
-def render_markdown_body(body: str) -> str:
-    try:
-        import markdown as md_lib
-    except ImportError as exc:
-        raise SystemExit("渲染 .md 需要 markdown 库，请先执行：pip install -r requirements.txt") from exc
-    rendered = md_lib.markdown(
-        body,
-        extensions=["extra", "toc", "sane_lists", "admonition"],
-        output_format="html",
-    )
-
-    def figure_repl(m: re.Match[str]) -> str:
-        tag = m.group(1)
-        alt_m = re.search(r'\balt="([^"]*)"', tag)
-        alt = html.unescape(alt_m.group(1)) if alt_m else ""
-        if "loading=" not in tag:
-            if tag.endswith("/>"):
-                tag = tag[:-2].rstrip() + ' loading="lazy" />'
-            else:
-                tag = tag[:-1].rstrip() + ' loading="lazy">'
-        return (f"<figure>{tag}<figcaption>{esc(alt)}</figcaption></figure>"
-                if alt else f"<figure>{tag}</figure>")
-
-    rendered = re.sub(r"<p>\s*(<img\b[^>]*>)\s*</p>", figure_repl, rendered)
-    rendered = re.sub(r"<p>\s*(<(?:audio|video)\b[^>]*>.*?</(?:audio|video)>)\s*</p>", r"\1",
-                      rendered, flags=re.S)
-    rendered = re.sub(r"(<table\b.*?</table>)", r'<div class="table-wrap">\1</div>', rendered, flags=re.S)
-    return rendered
-
-
-def render_post_html(slug: str, title: str, date: str, description: str,
-                     teaser: str, body_html: str) -> str:
-    canonical = f"{SITE}/blog/{slug}.html"
-    teaser_meta = f'  <meta name="teaser" content="{esc(teaser)}">\n' if teaser else ""
-    return f'''<!DOCTYPE html>
-{GENERATED_MARK} {slug}.md -->
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{esc(title)} | {esc(SITE_NAME)}</title>
-  <meta name="description" content="{esc(description)}">
-{teaser_meta}  <link rel="canonical" href="{esc(canonical)}">
-  <meta property="og:type" content="article">
-  <meta property="og:title" content="{esc(title)}">
-  <meta property="og:url" content="{esc(canonical)}">
-  <meta property="og:site_name" content="{esc(SITE_NAME)}">
-  <meta name="twitter:card" content="summary">
-  <link rel="alternate" href="/atom.xml" title="{esc(SITE_NAME)}" type="application/atom+xml">
-  <link rel="stylesheet" href="../css/style.css">
-</head>
-<body class="page-post">
-  <a class="skip-link" href="#main-content">跳到正文</a>
-
-  <header class="site-header" id="header-wrapper">
-    <div class="container header-inner">
-      <div class="site-brand">
-        <h1><a href="/">{esc(SITE_NAME)}</a></h1>
-      </div>
-      <button class="menu-toggle" id="menu-toggle" type="button" aria-controls="site-menu" aria-expanded="false" aria-label="打开菜单">
-        <span class="menu-bar"></span>
-        <span class="menu-bar"></span>
-        <span class="menu-bar"></span>
-      </button>
-      <div class="header-right" id="site-menu">
-        <nav class="site-nav" aria-label="主导航">
-          <ul>
-            <li><a href="/">Home</a></li>
-            <li><a href="/p/about.html">About</a></li>
-            <li><a href="/archives/">Blog</a></li>
-          </ul>
-        </nav>
-        <form class="nav-search" action="https://www.google.com/search" method="get" role="search">
-          <input class="nav-search-input" type="search" name="q" placeholder="Search..." aria-label="Search posts">
-          <input type="hidden" name="sitesearch" value="sclrl220.github.io">
-          <button class="nav-search-btn" type="submit" aria-label="Search">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-          </button>
-        </form>
-      </div>
-    </div>
-  </header>
-
-  <main class="site-main" id="main-content">
-    <div class="container post-full">
-      <article>
-        <h1 class="post-title">{esc(title)}</h1>
-        <div class="post-meta">
-          <time datetime="{esc(date)}">{esc(date)}</time>
-          <span class="post-author">{esc(AUTHOR)}</span>
-        </div>
-
-        <div class="post-body">
-{body_html}
-        </div>
-      </article>
-    </div>
-  </main>
-
-  <footer class="site-footer" id="footer-wrapper">
-    <div class="container">
-      <div id="footer"></div>
-      <div class="footer-bottom">
-        <p class="copyright">&#169; <span id="footer-year">2026</span> <a href="/">{esc(SITE_NAME)}</a> · 保留所有权利 · 设计源自 <a class="credit" href="https://wbb.beauty" rel="noopener" target="_blank">WBB</a></p>
-      </div>
-    </div>
-  </footer>
-
-  <script src="../js/script.js"></script>
-</body>
-</html>
-'''
-
-
-def render_markdown_posts() -> set[Path]:
-    generated: set[Path] = set()
-    used_files: set[Path] = set()
-    for md_path in sorted(BLOG_DIR.glob("*.md")):
-        raw = read_text(md_path)
-        meta, body = parse_front_matter(raw)
-        title = meta.get("title", "").strip()
-        h1 = re.search(r"^#\s+(.+?)\s*$", body, re.M)
-        if not title:
-            title = h1.group(1).strip() if h1 else md_path.stem
-        if h1 and h1.group(1).strip() == title:
-            # 标题已由模板渲染，正文里的同名 H1 去掉，避免页面出现两个 H1
-            body = (body[:h1.start()] + body[h1.end():]).lstrip("\n")
-        date = meta.get("date", "").strip().replace("/", "-")
-        if not date:
-            dm = re.match(r"(\d{4}-\d{2}-\d{2})[-_]", md_path.stem)
-            date = dm.group(1) if dm else ""
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
-            print(f"[skip] {md_path.name} 缺少有效 date（front matter 或文件名 YYYY-MM-DD- 前缀）")
+        if not line.strip():
+            i += 1
             continue
-        desc = meta.get("description", "").strip()
-        if not desc:
-            first_p = re.search(r"\A\s*(.*?)(?:\n\s*\n|$)", body, re.S)
-            desc = strip_md(first_p.group(1))[:140] if first_p else ""
-        teaser = meta.get("teaser", "").strip()
-        body, touched = collect_annex(body, md_path, md_path.stem)
-        used_files |= touched
-        out_html = render_post_html(
-            md_path.stem, title, date, desc, teaser, render_markdown_body(body),
-        )
-        out_path = BLOG_DIR / (md_path.stem + ".html")
-        write_text(out_path, out_html)
-        generated.add(out_path)
-        print(f"  [md] {md_path.name} -> {out_path.name}")
-    # 清理由 .md 生成但源 .md 已删除的孤儿 HTML
-    for html_path in sorted(BLOG_DIR.glob("*.html")):
-        if html_path in generated:
+
+        fm = FENCE_RE.match(line)
+        if fm:
+            fence = fm.group(1)
+            lang = fm.group(2)
+            buf: list = []
+            i += 1
+            while i < n and not re.match(rf"^\s*{re.escape(fence)}\s*$", lines[i]):
+                buf.append(lines[i])
+                i += 1
+            i += 1
+            cls = f' class="lang-{esc(lang)}"' if lang else ""
+            out.append(f"<pre><code{cls}>{esc(chr(10).join(buf))}</code></pre>")
             continue
-        if GENERATED_MARK in read_text(html_path)[:200]:
-            html_path.unlink()
-            print(f"  [clean] 删除孤儿生成页 {html_path.name}")
-    # 清理不再被任何 .md 引用的归集附件（仅限 <slug>-NN-<hash6>.<ext> 命名，手工文件不动）
-    if ANNEX_DIR.is_dir():
-        for item in sorted(ANNEX_DIR.iterdir()):
-            if not item.is_file() or not COLLECTED_NAME.match(item.name):
-                continue
-            if item.resolve() in used_files:
-                continue
-            item.unlink()
-            print(f"  [clean] 删除孤儿归集附件 {item.name}")
-    return generated
+
+        hm = HEADING_RE.match(line)
+        if hm:
+            level = len(hm.group(1))
+            text = hm.group(2)
+            out.append(f'<h{level} id="{esc(heading_id(text))}">'
+                       f"{render_inline(text, ctx)}</h{level}>")
+            i += 1
+            continue
+
+        if HR_RE.match(line):
+            out.append("<hr>")
+            i += 1
+            continue
+
+        if ("|" in line and i + 1 < n and TABLE_SEP_RE.match(lines[i + 1])
+                and "|" in lines[i + 1]):
+            rows = [line, lines[i + 1]]
+            i += 2
+            while i < n and lines[i].strip() and "|" in lines[i]:
+                rows.append(lines[i])
+                i += 1
+            out.append(render_table(rows, ctx))
+            continue
+
+        if QUOTE_RE.match(line):
+            buf = []
+            while i < n and (QUOTE_RE.match(lines[i]) or
+                             (lines[i].strip() and buf and
+                              not is_block_start(lines[i]))):
+                buf.append(re.sub(r"^\s*>\s?", "", lines[i]))
+                i += 1
+            out.append(render_quote(buf, ctx))
+            continue
+
+        if LIST_RE.match(line):
+            block, i = collect_list(lines, i)
+            out.append(render_list(block, ctx))
+            continue
+
+        buf = []
+        while i < n and lines[i].strip() and not is_block_start(lines[i]):
+            buf.append(lines[i].strip())
+            i += 1
+        if buf:
+            out.append(f"<p>{render_inline(join_para(buf), ctx)}</p>")
+        else:
+            i += 1
+    return "\n".join(out)
 
 
-def load_posts() -> list[Post]:
-    posts = []
-    for path in sorted(BLOG_DIR.glob("*.html")):
-        post = parse_post(path)
-        if post:
-            posts.append(post)
+def render_markdown(body: str, ctx: Ctx) -> str:
+    body = body.replace("\r\n", "\n").replace("\r", "\n")
+    return render_blocks(body.split("\n"), ctx)
+
+
+# ---------------------------------------------------------------- 模板
+
+def fill(template: str, tokens: dict) -> str:
+    for key, value in tokens.items():
+        template = template.replace("{{" + key + "}}", str(value))
+    left = re.search(r"\{\{([A-Z_]+)\}\}", template)
+    if left:
+        raise SystemExit(f"模板存在未替换占位符: {left.group(1)}")
+    return template
+
+
+def page(fragment_name: str, ctx_tokens: dict, *, title: str, description: str,
+         canonical: str, og_type: str = "website") -> str:
+    layout = read_text(SITE / "layout.html")
+    fragment = read_text(SITE / fragment_name)
+    content = fill(fragment, ctx_tokens)
+    return fill(layout, {
+        "TITLE": esc(title),
+        "DESCRIPTION": esc(description),
+        "CANONICAL": esc(canonical),
+        "OG_TYPE": og_type,
+        "SITE_NAME": esc(SITE_NAME),
+        "YEAR": ctx_tokens.get("YEAR", ""),
+        "CONTENT": content,
+    })
+
+
+# ---------------------------------------------------------------- 载入文章
+
+def load_posts() -> list:
+    posts: list = []
+    seen: dict = {}
+    for src in sorted(POSTS.glob("*.md")):
+        meta, body = parse_front_matter(read_text(src))
+        status = str(meta.get("status", "")).strip().lower()
+        published = str(meta.get("published", "")).strip()
+        if status != "published" or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", published):
+            print(f"  [draft] {src.name}")
+            continue
+
+        title = src.stem
+        slug = slugify(str(meta.get("slug", "")) or "")
+        if not slug:
+            url = str(meta.get("url", "")).strip()
+            slug = slugify(url.rstrip("/").split("/")[-1]) if url else ""
+        if not slug:
+            slug = slugify(title)
+        if not slug:
+            raise SystemExit(f"[error] {src.name} 无法推导 slug，请补 url 字段")
+        if slug in seen:
+            raise SystemExit(f"[error] slug 冲突: {slug}（{seen[slug]} 与 {src.name}）")
+        seen[slug] = src.name
+
+        description = str(meta.get("description", "")).strip()
+        if not description:
+            first = re.search(r"\A\s*(.*?)(?:\n\s*\n|\Z)", body, re.S)
+            description = truncate(strip_md(first.group(1))) if first else ""
+        topics = meta.get("topics") or []
+        if isinstance(topics, str):
+            topics = [topics] if topics else []
+
+        posts.append(Post(
+            src=src,
+            title=title,
+            slug=slug,
+            date=published,
+            created=str(meta.get("created", "")).strip(),
+            description=description,
+            topics=[str(t).strip() for t in topics if str(t).strip()],
+            body=body,
+            minutes=reading_minutes(strip_md(body)),
+        ))
     posts.sort(key=lambda p: (p.date, p.slug), reverse=True)
     return posts
 
 
-def replace_block(text: str, name: str, inner: str) -> str:
-    begin = f"<!-- BEGIN:GENERATED:{name} -->"
-    end = f"<!-- END:GENERATED:{name} -->"
-    pattern = re.escape(begin) + r".*?" + re.escape(end)
-    m = re.search(pattern, text, re.S)
-    if not m:
-        raise ValueError(f"页面中缺少生成标记: {name}")
-    line_start = text.rfind("\n", 0, m.start()) + 1
-    indent = re.match(r"[ \t]*", text[line_start:m.start()]).group(0)
-    replacement = f"{begin}\n{inner}\n{indent}{end}"
-    return text[:m.start()] + replacement + text[m.end():]
+# ---------------------------------------------------------------- 生成
 
-
-def render_featured(post: Post) -> str:
-    image = (f'              <img class="image" src="{esc(post.image)}" alt="{esc(post.title)} 展示图">\n'
-             if post.image else "")
-    return (f'          <div class="widget">\n'
-            f'            <div class="post-summary">\n'
-            f'{image}'
-            f'              <h3><a href="{esc(post.url)}">{esc(post.title)}</a></h3>\n'
-            f'              <p>{esc(post.summary)}</p>\n'
-            f'            </div>\n'
-            f'          </div>')
-
-
-def render_card(post: Post, index: int) -> str:
-    if post.image:
-        thumb = (f'          <a class="post-card-thumb" href="{esc(post.url)}" aria-label="{esc(post.title)}">\n'
-                 f'            <img src="{esc(post.image)}" alt="{esc(post.title)} 展示图" loading="lazy">\n'
-                 f'          </a>')
-    else:
-        thumb = (f'          <a class="post-card-thumb" href="{esc(post.url)}" aria-label="{esc(post.title)}">\n'
-                 f'            <span class="thumb-placeholder">{index:02d}</span>\n'
-                 f'          </a>')
-    return (f'        <article class="post-card">\n'
-            f'{thumb}\n'
-            f'          <div class="post-card-body">\n'
-            f'            <h3 class="post-card-title"><a href="{esc(post.url)}">{esc(post.title)}</a></h3>\n'
-            f'            <p class="post-card-snippet">{esc(post.summary)}</p>\n'
-            f'            <div class="post-card-meta">\n'
-            f'              <time datetime="{esc(post.date)}">{esc(post.date)}</time>\n'
-            f'              <a class="read-more" href="{esc(post.url)}">阅读全文 →</a>\n'
-            f'            </div>\n'
-            f'          </div>\n'
-            f'        </article>')
-
-
-def render_archive_items(posts: list[Post]) -> str:
-    lines = ['      <ul class="archive-list">']
-    for post in posts:
-        lines.append('        <li class="archive-item">')
-        lines.append(f'          <span class="archive-date">{esc(post.date[5:])}</span>')
-        lines.append(f'          <span class="archive-title"><a href="{esc(post.url)}">{esc(post.title)}</a></span>')
-        lines.append(f'          <p class="archive-snippet">{esc(post.summary)}</p>')
-        lines.append('        </li>')
-    lines.append('      </ul>')
-    return "\n".join(lines)
-
-
-def update_index(posts: list[Post]) -> None:
-    path = ROOT / "index.html"
-    text = read_text(path)
-    featured = render_featured(posts[0]) if posts else "          <p>暂无文章。</p>"
-    cards = "\n".join(render_card(p, i) for i, p in enumerate(posts, 1))
-    text = replace_block(text, "featured", featured)
-    text = replace_block(text, "posts", cards)
-    write_text(path, text)
-
-
-def archive_page_head(depth: int, title: str, description: str, canonical: str) -> str:
-    prefix = "../" * depth
-    full_title = f"{title} | {SITE_NAME}"
-    full_url = SITE + canonical
-    return f'''<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{esc(full_title)}</title>
-  <meta name="description" content="{esc(description)}">
-  <link rel="canonical" href="{esc(full_url)}">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="{esc(full_title)}">
-  <meta property="og:url" content="{esc(full_url)}">
-  <meta property="og:site_name" content="{esc(SITE_NAME)}">
-  <meta name="twitter:card" content="summary">
-  <link rel="alternate" href="/atom.xml" title="{esc(SITE_NAME)}" type="application/atom+xml">
-  <link rel="stylesheet" href="{prefix}css/style.css">
-</head>
-<body class="page-archive">
-  <a class="skip-link" href="#main-content">跳到正文</a>
-
-  <header class="site-header" id="header-wrapper">
-    <div class="container header-inner">
-      <div class="site-brand">
-        <h1><a href="/">{esc(SITE_NAME)}</a></h1>
-      </div>
-      <button class="menu-toggle" id="menu-toggle" type="button" aria-controls="site-menu" aria-expanded="false" aria-label="打开菜单">
-        <span class="menu-bar"></span>
-        <span class="menu-bar"></span>
-        <span class="menu-bar"></span>
-      </button>
-      <div class="header-right" id="site-menu">
-        <nav class="site-nav" aria-label="主导航">
-          <ul>
-            <li><a href="/">Home</a></li>
-            <li><a href="/p/about.html">About</a></li>
-            <li><a href="/archives/">Blog</a></li>
-          </ul>
-        </nav>
-        <form class="nav-search" action="https://www.google.com/search" method="get" role="search">
-          <input class="nav-search-input" type="search" name="q" placeholder="Search..." aria-label="Search posts">
-          <input type="hidden" name="sitesearch" value="sclrl220.github.io">
-          <button class="nav-search-btn" type="submit" aria-label="Search">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-          </button>
-        </form>
-      </div>
-    </div>
-  </header>
-
-  <section class="blog-hero">
-    <div class="container">
-      <h1>{esc(title)}</h1>
-      <!-- BEGIN:GENERATED:archive-count -->
-      <p>0 posts · <a href="/archives/">View all posts</a></p>
-      <!-- END:GENERATED:archive-count -->
-    </div>
-  </section>
-
-  <main class="site-main" id="main-content">
-    <div class="container post-full">
-      <!-- BEGIN:GENERATED:archive -->
-      <ul class="archive-list"></ul>
-      <!-- END:GENERATED:archive -->
-    </div>
-  </main>
-
-  <footer class="site-footer" id="footer-wrapper">
-    <div class="container">
-      <div id="footer"></div>
-      <div class="footer-bottom">
-        <p class="copyright">&#169; <span id="footer-year">2026</span> <a href="/">{esc(SITE_NAME)}</a> · 保留所有权利 · 设计源自 <a class="credit" href="https://wbb.beauty" rel="noopener" target="_blank">WBB</a></p>
-      </div>
-    </div>
-  </footer>
-
-  <script src="{prefix}js/script.js"></script>
-</body>
-</html>
-'''
-
-
-def write_archive_page(path: Path, depth: int, title: str, description: str,
-                       canonical: str, body: str, count_text: str) -> None:
-    if path.exists():
-        text = read_text(path)
-    else:
-        text = archive_page_head(depth, title, description, canonical)
-    text = replace_block(text, "archive-count", f"      {count_text}")
-    text = replace_block(text, "archive", body)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_text(path, text)
-
-
-def update_archives(posts: list[Post]) -> None:
-    expected: set[Path] = {ARCHIVES_DIR / "index.html"}
-
-    years: dict[str, list[Post]] = {}
-    months: dict[str, list[Post]] = {}
-    for p in posts:
-        years.setdefault(p.date[:4], []).append(p)
-        months.setdefault(p.date[:7], []).append(p)
-
-    overview = []
-    for year in sorted(years, reverse=True):
-        overview.append(f'      <a class="archive-year" href="/archives/{year}/">{year}</a>')
-        overview.append(render_archive_items(years[year]))
-    write_archive_page(
-        ARCHIVES_DIR / "index.html", 1, "Blog", "All posts in chronological order. Browse at your own pace.",
-        "/archives/", "\n".join(overview),
-        f'<p>{len(posts)} post{"s" if len(posts) != 1 else ""} · Everything in chronological order. Browse at your own pace.</p>',
+def topic_rows(items: list) -> str:
+    return "\n".join(
+        f'<li><time datetime="{esc(p.date)}">{esc(p.date)}</time>'
+        f'<a href="{esc(href(p.url))}">{esc(p.title)}</a></li>'
+        for p in items
     )
 
-    for year, yposts in years.items():
-        ypath = ARCHIVES_DIR / year / "index.html"
-        expected.add(ypath)
-        body = f'      <a class="archive-year" href="/archives/{year}/">{year}</a>\n' + render_archive_items(yposts)
-        write_archive_page(
-            ypath, 1, f"Blog · {year}", f"All posts published in {year}.",
-            f"/archives/{year}/", body,
-            f'<p>{len(yposts)} post{"s" if len(yposts) != 1 else ""} · <a href="/archives/">View all posts</a></p>',
-        )
-    for ym, mposts in months.items():
-        year, month = ym.split("-")
-        mpath = ARCHIVES_DIR / year / month / "index.html"
-        expected.add(mpath)
-        body = f'      <a class="archive-year" href="/archives/{year}/{month}/">{year} / {month}</a>\n' + render_archive_items(mposts)
-        write_archive_page(
-            mpath, 2, f"Blog · {year}-{month}", f"All posts published in {year}-{month}.",
-            f"/archives/{year}/{month}/", body,
-            f'<p>{len(mposts)} post{"s" if len(mposts) != 1 else ""} · <a href="/archives/">View all posts</a></p>',
-        )
 
-    # 清理因文章删除或改期而不再需要的归档目录（仅限 4 位年份 / 2 位月份结构）
-    if ARCHIVES_DIR.exists():
-        for item in ARCHIVES_DIR.rglob("index.html"):
-            if item in expected:
-                continue
-            parts = item.relative_to(ARCHIVES_DIR).parts
-            is_year = len(parts) == 2 and bool(re.fullmatch(r"\d{4}", parts[0]))
-            is_month = (len(parts) == 3 and bool(re.fullmatch(r"\d{4}", parts[0]))
-                        and bool(re.fullmatch(r"\d{2}", parts[1])))
-            if is_year or is_month:
-                item.unlink()
-                d = item.parent
-                while d != ARCHIVES_DIR:
-                    try:
-                        d.rmdir()
-                    except OSError:
-                        break
-                    d = d.parent
-
-
-def update_atom(posts: list[Post]) -> None:
-    updated = posts[0].iso_date if posts else "2026-01-01T00:00:00Z"
-    lines = [
-        '<?xml version="1.0" encoding="utf-8"?>',
-        '<feed xmlns="http://www.w3.org/2005/Atom">',
-        f'  <title>{esc(SITE_NAME)}</title>',
-        '  <link href="/atom.xml" rel="self"/>',
-        f'  <link href="{SITE}/"/>',
-        f'  <updated>{updated}</updated>',
-        f'  <id>{SITE}/</id>',
-        '  <author>',
-        f'    <name>{esc(AUTHOR)}</name>',
-        '  </author>',
-        '  <generator uri="http://hexo.io/">Hexo</generator>',
-    ]
-    for p in posts:
-        url = abs_url(p.url)
-        lines += [
-            '  <entry>',
-            f'    <title>{esc(p.title)}</title>',
-            f'    <link href="{esc(url)}"/>',
-            f'    <id>{esc(url)}</id>',
-            f'    <published>{esc(p.iso_date)}</published>',
-            f'    <updated>{esc(p.iso_date)}</updated>',
-            f'    <summary type="html">{esc(p.description or p.summary)}</summary>',
-            '  </entry>',
-        ]
-    lines.append('</feed>')
-    write_text(ROOT / "atom.xml", "\n".join(lines) + "\n")
-
-
-def update_sitemap(posts: list[Post]) -> None:
-    lastmod = posts[0].date if posts else "2026-01-01"
-    lines = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    ]
-    for url, date in [(f"{SITE}/", lastmod), (f"{SITE}/archives/", lastmod),
-                      (f"{SITE}/p/about.html", lastmod)] + [
-        (abs_url(p.url), p.date) for p in posts
-    ]:
-        lines += ['  <url>', f'    <loc>{esc(url)}</loc>', f'    <lastmod>{esc(date)}</lastmod>', '  </url>']
-    lines.append('</urlset>')
-    write_text(ROOT / "sitemap.xml", "\n".join(lines) + "\n")
-
-
-def main() -> None:
-    render_markdown_posts()
+def build() -> None:
     posts = load_posts()
-    if not posts:
-        raise SystemExit("blog/ 下没有可解析的文章，已停止以免清空首页。")
-    update_index(posts)
-    update_archives(posts)
-    update_atom(posts)
-    update_sitemap(posts)
-    print(f"已生成 {len(posts)} 篇文章的索引：")
+    ctx = Ctx(
+        titles={p.title: p.url for p in posts},
+        slugs={p.slug: p.url for p in posts},
+        images={f.name for f in IMAGES.iterdir()} if IMAGES.is_dir() else set(),
+    )
+
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    OUT.mkdir(parents=True)
+
+    year = posts[0].date[:4] if posts else "2026"
+
+    # 文章页
     for p in posts:
-        print(f"  - {p.date}  {p.title}  {p.url}  首图={p.image or '(无)'}")
+        body_html = render_markdown(p.body, ctx)
+        topics_html = ""
+        if p.topics:
+            links = "".join(
+                f'<a class="topic" href="{esc(href("/topics/" + t + "/"))}">{esc(t)}</a>'
+                for t in p.topics
+            )
+            topics_html = f'<p class="topics">{links}</p>'
+        html_out = page(
+            "post.html",
+            {
+                "POST_TITLE": esc(p.title),
+                "POST_DATE": esc(p.date),
+                "POST_MINUTES": p.minutes,
+                "POST_AUTHOR": esc(AUTHOR),
+                "POST_TOPICS": topics_html,
+                "POST_BODY": body_html,
+                "YEAR": year,
+            },
+            title=f"{p.title} · {SITE_NAME}",
+            description=p.description,
+            canonical=BASE + href(p.url),
+            og_type="article",
+        )
+        write_text(OUT / "posts" / p.slug / "index.html", html_out)
+
+    # 首页：只有最新一篇
+    if posts:
+        latest = posts[0]
+        index_body = page(
+            "index.html",
+            {
+                "POST_TITLE": esc(latest.title),
+                "POST_URL": esc(href(latest.url)),
+                "POST_DATE": esc(latest.date),
+                "POST_MINUTES": latest.minutes,
+                "POST_EXCERPT": esc(latest.description),
+                "YEAR": year,
+            },
+            title=SITE_NAME,
+            description="没有喧闹，没有噱头，只写值得落笔的东西。",
+            canonical=BASE + "/",
+        )
+    else:
+        index_body = page(
+            "index.html",
+            {
+                "POST_TITLE": "", "POST_URL": "", "POST_DATE": "",
+                "POST_MINUTES": "", "POST_EXCERPT": "", "YEAR": year,
+            },
+            title=SITE_NAME,
+            description="没有喧闹，没有噱头，只写值得落笔的东西。",
+            canonical=BASE + "/",
+        )
+        index_body = index_body.replace(
+            '<article class="latest">', '<article class="latest empty">'
+        ).replace("Keep reading →", "")
+    write_text(OUT / "index.html", index_body)
+
+    # 列表页
+    write_text(OUT / "writing" / "index.html", page(
+        "writing.html",
+        {"POST_ROWS": topic_rows(posts), "POST_COUNT": len(posts), "YEAR": year},
+        title=f"Writing · {SITE_NAME}",
+        description="全部文章，按时间倒序。",
+        canonical=BASE + "/writing/",
+    ))
+
+    # 主题页
+    topics: dict = {}
+    for p in posts:
+        for t in p.topics:
+            topics.setdefault(t, []).append(p)
+    for t, items in topics.items():
+        write_text(OUT / "topics" / t / "index.html", page(
+            "topic.html",
+            {"TOPIC_NAME": esc(t), "POST_ROWS": topic_rows(items),
+             "POST_COUNT": len(items), "YEAR": year},
+            title=f"{t} · {SITE_NAME}",
+            description=f"主题「{t}」下的全部文章。",
+            canonical=BASE + href(f"/topics/{t}/"),
+        ))
+
+    # 静态资源
+    shutil.copyfile(SITE / "style.css", OUT / "style.css")
+    write_text(OUT / "about.html", page(
+        "about.html", {"YEAR": year},
+        title=f"About · {SITE_NAME}",
+        description=f"关于 {SITE_NAME}。",
+        canonical=BASE + "/about.html",
+    ))
+    shutil.copyfile(SITE / "404.html", OUT / "404.html")
+
+    if IMAGES.is_dir():
+        shutil.copytree(IMAGES, OUT / "images")
+
+    # RSS
+    updated = f"{posts[0].date}T00:00:00Z" if posts else f"{year}-01-01T00:00:00Z"
+    entries: list = []
+    for p in posts:
+        link = BASE + href(p.url)
+        entries.append(
+            "  <entry>\n"
+            f"    <title>{esc(p.title)}</title>\n"
+            f'    <link href="{esc(link)}"/>\n'
+            f"    <id>{esc(link)}</id>\n"
+            f"    <published>{esc(p.date)}T00:00:00Z</published>\n"
+            f"    <updated>{esc(p.date)}T00:00:00Z</updated>\n"
+            f'    <summary type="html">{esc(p.description)}</summary>\n'
+            "  </entry>"
+        )
+    atom = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<feed xmlns="http://www.w3.org/2005/Atom">\n'
+        f"  <title>{esc(SITE_NAME)}</title>\n"
+        '  <link href="/atom.xml" rel="self"/>\n'
+        f'  <link href="{BASE}/"/>\n'
+        f"  <updated>{updated}</updated>\n"
+        f"  <id>{BASE}/</id>\n"
+        f"  <author><name>{esc(AUTHOR)}</name></author>\n"
+        + "\n".join(entries) + ("\n" if entries else "")
+        + "</feed>\n"
+    )
+    write_text(OUT / "atom.xml", atom)
+
+    # Sitemap
+    lastmod = posts[0].date if posts else f"{year}-01-01"
+    urls = [(f"{BASE}/", lastmod), (f"{BASE}/writing/", lastmod),
+            (f"{BASE}/about.html", lastmod)]
+    urls += [(BASE + href(p.url), p.date) for p in posts]
+    urls += [(BASE + href(f"/topics/{t}/"),
+              max(x.date for x in items)) for t, items in topics.items()]
+    sm = ['<?xml version="1.0" encoding="UTF-8"?>',
+          '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for loc, date in urls:
+        sm.append(f"  <url><loc>{esc(loc)}</loc>"
+                  f"<lastmod>{esc(date)}</lastmod></url>")
+    sm.append("</urlset>")
+    write_text(OUT / "sitemap.xml", "\n".join(sm) + "\n")
+
+    # .nojekyll：禁用 Jekyll 处理，避免下划线目录被吞
+    write_text(OUT / ".nojekyll", "")
+
+    print(f"\n已生成 {len(posts)} 篇文章 → {OUT}")
+    for p in posts:
+        print(f"  - {p.date}  {p.title}  {p.url}")
+    if topics:
+        print(f"主题页 {len(topics)} 个：{'、'.join(sorted(topics))}")
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(build())
