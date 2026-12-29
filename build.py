@@ -7,11 +7,12 @@
 用法：python3 build.py
 
 front matter（由 Copilot skill 写入）：
-    url:        完整线上地址，末段即 slug
-    published:  YYYY-MM-DD，空则视为草稿
-    status:     必须为 published
-    created:    YYYY-MM-DD
-    topics:     主题列表，生成 /topics/<主题>/
+    url:         完整线上地址，末段即 slug
+    published:   YYYY-MM-DD，空则视为草稿
+    tags:        状态标签，必须含 status/published 才构建
+    created:     YYYY-MM-DD
+    description: 一句话摘要，缺省取首段
+    topics:      主题列表，生成 /topics/<主题>/
 
 标题取自文件名（去掉 .md）。
 正文支持：标题、段落、粗斜体、删除线、行内代码、围栏代码块、引用、
@@ -582,9 +583,13 @@ def load_posts() -> list:
     seen: dict = {}
     for src in sorted(POSTS.glob("*.md")):
         meta, body = parse_front_matter(read_text(src))
-        status = str(meta.get("status", "")).strip().lower()
+        tags = meta.get("tags") or []
+        if isinstance(tags, str):
+            tags = [tags]
+        tags = [str(t).strip() for t in tags]
         published = str(meta.get("published", "")).strip()
-        if status != "published" or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", published):
+        if ("status/published" not in tags
+                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", published)):
             print(f"  [draft] {src.name}")
             continue
 
