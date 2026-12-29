@@ -11,10 +11,8 @@ topics:
 tags:
   - status/published
 title: Obsidian斜杠命令增强-SlashPlus插件
-description: SlashPlus 0.1.0 发布：一条斜杠唤出 Obsidian 的写作格式、提示块、图标联想与表情搜索，也聊聊 250 KB 体积背后的工程取舍。
+description: 一条斜杠唤出 Obsidian 的写作格式、提示块、图标联想与表情搜索。
 ---
-# Obsidian斜杠命令增强-SlashPlus插件
-
 > 从一条斜杠开始，让想法自然成形。
 
 你大概有过这样的时刻：写笔记时想插一个提示块，却记不清是 `> [!note]` 还是 `> [!info]`；想画流程图，又得翻 Mermaid 的语法文档；想执行一个命令，命令面板里却全是记不住的英文名字。
@@ -29,8 +27,8 @@ SlashPlus 基于 [JeffShanCha](https://github.com/JeffShanCha) 以 MIT 许可证
 
 在此基础上，我做了一系列增强与重构：中英文双语界面、`:car` 图标输入联想、数据懒加载、逐项功能开关与菜单排序……并以 0.1.0 作为独立项目的起点重新编号。
 
-- 仓库：<https://github.com/sclrl220/SlashPlus>
-- 下载：<https://github.com/sclrl220/SlashPlus/releases/latest>
+- 仓库：[SlashPlus](https://github.com/sclrl220/SlashPlus)
+- 下载：[SlashPlus下载](https://github.com/sclrl220/SlashPlus/releases/latest)
 
 ## 一条斜杠能做什么
 
