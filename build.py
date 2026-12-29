@@ -584,12 +584,16 @@ def page(fragment_name: str, ctx_tokens: dict, *, title: str, description: str,
     layout = read_text(SITE / "layout.html")
     fragment = read_text(SITE / fragment_name)
     content = fill(fragment, ctx_tokens)
+    brand = ctx_tokens.get("HEADER_BRAND") or (
+        f'<a class="site-name" href="/">{esc(SITE_NAME)}</a>'
+    )
     return fill(layout, {
         "TITLE": esc(title),
         "DESCRIPTION": esc(description),
         "CANONICAL": esc(canonical),
         "OG_TYPE": og_type,
         "SITE_NAME": esc(SITE_NAME),
+        "HEADER_BRAND": brand,
         "YEAR": ctx_tokens.get("YEAR", ""),
         "CONTENT": content,
     })
@@ -763,9 +767,14 @@ def build() -> None:
 
     # 主题页
     for t, items in topics.items():
+        brand = (
+            f'<nav class="crumb" aria-label="面包屑">'
+            f'<a href="/">{esc(SITE_NAME)}</a> <span class="sep">/</span> '
+            f'<a href="/writing/">Writing</a></nav>'
+        )
         write_text(OUT / "topics" / t / "index.html", page(
             "topic.html",
-            {"SITE_NAME": esc(SITE_NAME), "TOPIC_NAME": esc(t),
+            {"TOPIC_NAME": esc(t), "HEADER_BRAND": brand,
              "POST_ROWS": home_rows(items),
              "POST_COUNT": len(items), "YEAR": year},
             title=f"Topics / {t} · {SITE_NAME}",

@@ -252,6 +252,11 @@ hr {
 .crumb a:hover { color: var(--link); }
 .crumb .sep { color: var(--tx-3); }
 
+/* 面包屑放进页眉时：去掉下边距，与右侧导航基线对齐 */
+.site-header .crumb { margin: 0; }
+.site-header .crumb a { font-weight: 600; letter-spacing: 0.02em; }
+.site-header .crumb a:hover { text-decoration: none; }
+
 .page-title {
   font-size: 2rem;
   margin: 0 0 1.5rem;
