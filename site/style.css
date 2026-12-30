@@ -485,6 +485,37 @@ kbd {
 .callout-gray { border-left-color: var(--ui-3); }
 .callout-cyan { border-left-color: var(--cy); }
 
+/* ---------- 图标链接 ---------- */
+
+.icon-links {
+  list-style: none;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.icon-links li { margin: 0; }
+
+.icon-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--ui-2);
+  border-radius: 8px;
+  color: var(--tx-3);
+  background: var(--bg);
+}
+.icon-link:hover {
+  color: var(--link);
+  border-color: var(--link);
+  text-decoration: none;
+}
+.icon-link:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.icon-link svg { display: block; }
+
 /* ---------- 页脚 ---------- */
 
 .site-footer {
@@ -495,8 +526,16 @@ kbd {
   font-size: 0.85rem;
   color: var(--tx-3);
 }
-.site-footer p { margin: 0; }
+.site-footer p { margin: 0; display: flex; align-items: center; gap: 0.3rem; }
 .site-footer a { color: var(--tx-2); }
+.site-footer .icon-link {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  border-radius: 4px;
+  color: var(--tx-2);
+}
+.site-footer .icon-link:hover { color: var(--link); }
 
 @media print {
   .site-header, .site-footer, .theme-toggle, .skip-link { display: none; }
