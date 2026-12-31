@@ -705,15 +705,27 @@ th {
 /* ---------- 页脚 ---------- */
 
 .site-footer {
+  max-width: var(--measure);
   margin: 4em auto 0;
   padding-top: 1em;
   border-top: 1px solid var(--ui);
   font-family: var(--font-ui);
-  font-size: 0.875em;
-  line-height: 1.4;
   color: var(--tx-2);
 }
-.site-footer p { margin: 0; display: flex; align-items: center; gap: 0.3rem; }
+.site-footer .wrap {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+.site-footer p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.875em;
+  line-height: 1.4;
+}
 .site-footer a { color: var(--tx-2); }
 .site-footer .icon-link {
   width: 1.5rem;
