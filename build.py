@@ -663,7 +663,7 @@ def home_rows(items: list) -> str:
 
 def topic_links(topics: dict) -> str:
     """首页 Topics 段：逗号分隔的主题链接。"""
-    return ", ".join(
+    return '<span class="muted">, </span>'.join(
         f'<a href="{esc(href("/topics/" + t + "/"))}">{esc(t)}</a>'
         for t in sorted(topics)
     )

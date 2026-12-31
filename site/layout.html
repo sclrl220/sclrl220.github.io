@@ -70,6 +70,23 @@
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
     flip();
   });
+
+  var headings = document.querySelectorAll(".post-body h2, .post-body h3, .post-body h4, .post-body h5, .post-body h6");
+  headings.forEach(function (h) {
+    if (!h.id) return;
+    var a = document.createElement("a");
+    a.href = "#" + h.id;
+    a.className = "heading-anchor";
+    a.setAttribute("aria-label", "复制此标题链接");
+    a.textContent = "#";
+    a.addEventListener("click", function (e) {
+      e.preventDefault();
+      var url = location.origin + location.pathname + "#" + h.id;
+      if (navigator.clipboard) navigator.clipboard.writeText(url).catch(function () {});
+      location.hash = h.id;
+    });
+    h.appendChild(a);
+  });
 })();
 </script>
 </body>
