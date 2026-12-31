@@ -2,11 +2,13 @@
 
   <section class="home-block">
     <p class="eyebrow"><a href="{{POST_URL}}">Latest</a></p>
-    <article class="latest">
-      <h1><a href="{{POST_URL}}">{{POST_TITLE}}</a></h1>
-      <p class="meta"><time datetime="{{POST_DATE}}">{{POST_DATE}}</time> · {{POST_MINUTES}} minute read</p>
-      <p class="excerpt">{{POST_EXCERPT}} <a class="more" href="{{POST_URL}}">Keep reading →</a></p>
-    </article>
+    <div class="latest">
+      <a class="latest-link" href="{{POST_URL}}">
+        <h2>{{POST_TITLE}}</h2>
+        <div class="meta"><time datetime="{{POST_DATE}}">{{POST_DATE}}</time> · {{POST_MINUTES}} minute read</div>
+        <div class="excerpt">{{POST_EXCERPT}} Keep reading →</div>
+      </a>
+    </div>
   </section>
 
   <hr>
